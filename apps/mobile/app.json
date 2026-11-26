@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "DairyScan",
+    "slug": "dairyscan",
+    "scheme": "dairyscan",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow DairyScan to use your camera to scan product barcodes.",
+          "barcodeScannerEnabled": true
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.dairyscan.mobile"
+    },
+    "android": {
+      "package": "com.dairyscan.mobile",
+      "permissions": ["CAMERA"]
+    }
+  }
+}

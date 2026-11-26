@@ -1,0 +1,23 @@
+{
+  "name": "dairyscan",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "start": "npm run start --workspace @dairyscan/mobile",
+    "android": "npm run android --workspace @dairyscan/mobile",
+    "ios": "npm run ios --workspace @dairyscan/mobile",
+    "web": "npm run web --workspace @dairyscan/mobile",
+    "api": "npm run dev --workspace @dairyscan/api",
+    "typecheck": "npm run typecheck --workspace @dairyscan/api && npm run typecheck --workspace @dairyscan/mobile"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.17"
+  },
+  "dependencies": {
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  }
+}

@@ -1,0 +1,170 @@
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+
+const webStorageKey = (key: string) => `dairyscan:${key}`;
+
+async function getStoredValue(key: string) {
+  if (Platform.OS === 'web') {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem(webStorageKey(key));
+  }
+  return SecureStore.getItemAsync(key);
+}
+
+async function setStoredValue(key: string, value: string) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') window.localStorage.setItem(webStorageKey(key), value);
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+}
+
+async function deleteStoredValue(key: string) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') window.localStorage.removeItem(webStorageKey(key));
+    return;
+  }
+  await SecureStore.deleteItemAsync(key);
+}
+
+export type Product = {
+  barcode: string;
+  name: string;
+  brand: string;
+  category: string;
+  description: string;
+  shelfLifeDays: number | null;
+  unitPrice: number | null;
+};
+
+export type InventoryItem = Product & { quantity: number; updatedAt: string };
+export type ScanRecord = { id: number; barcode: string; scannedAt: string; product: Product | null };
+export type UserRole = 'admin' | 'shopkeeper';
+export type AuthUser = { id: string; username: string; role: UserRole; isAdmin: boolean };
+export type BillItem = {
+  barcode: string;
+  name: string;
+  brand: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+  remainingQuantity: number;
+};
+export type Bill = { generatedAt: string; currency: 'INR'; items: BillItem[]; total: number };
+
+const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
+const TOKEN_KEY = 'dairyscan.auth-token';
+const USER_KEY = 'dairyscan.auth-user';
+
+export async function getAuthToken() {
+  return getStoredValue(TOKEN_KEY);
+}
+
+export async function storeAuthToken(token: string | null) {
+  if (token) await setStoredValue(TOKEN_KEY, token);
+  else {
+    await deleteStoredValue(TOKEN_KEY);
+    await deleteStoredValue(USER_KEY);
+  }
+}
+
+export async function getStoredAuthUser() {
+  const value = await getStoredValue(USER_KEY);
+  return value ? JSON.parse(value) as AuthUser : null;
+}
+
+export async function storeAuthUser(user: AuthUser | null) {
+  if (user) await setStoredValue(USER_KEY, JSON.stringify(user));
+  else await deleteStoredValue(USER_KEY);
+}
+
+async function request<T>(path: string, init?: RequestInit, auth = true): Promise<T> {
+  const token = auth ? await getAuthToken() : null;
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init?.headers,
+    },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(body?.error ?? `Request failed (${response.status})`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function login(username: string, password: string) {
+  const result = await request<{ token: string; user: AuthUser }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  }, false);
+  await storeAuthToken(result.token);
+  await storeAuthUser(result.user);
+  return result.user;
+}
+
+export async function searchProducts(query: string) {
+  return request<{ products: Product[] }>(`/products?q=${encodeURIComponent(query)}`);
+}
+
+export function getProduct(barcode: string) {
+  return request<{ product: Product }>(`/products/${encodeURIComponent(barcode)}`);
+}
+
+export function getInventory() {
+  return request<{ products: InventoryItem[] }>('/inventory');
+}
+
+export function generateBill(items: Array<{ barcode: string; quantity: number; unitPrice?: number }>) {
+  return request<{ bill: Bill }>('/checkout', {
+    method: 'POST',
+    body: JSON.stringify({ items }),
+  });
+}
+
+export function addInventoryProduct(barcode: string, quantity = 1) {
+  return request<{ product: Product; quantity: number }>(`/inventory/${encodeURIComponent(barcode)}/add`, {
+    method: 'POST',
+    body: JSON.stringify({ quantity }),
+  });
+}
+
+export function setInventoryQuantity(barcode: string, quantity: number) {
+  return request<{ barcode: string; quantity: number }>(`/inventory/${encodeURIComponent(barcode)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ quantity }),
+  });
+}
+
+export function getScanHistory() {
+  return request<{ scans: ScanRecord[] }>('/scans');
+}
+
+export function createAccount(username: string, password: string, role: UserRole) {
+  return request<{ user: { id: string; username: string; role: UserRole } }>('/admin/accounts', {
+    method: 'POST',
+    body: JSON.stringify({ username, password, role }),
+  });
+}
+
+export function createProduct(product: Omit<Product, 'barcode'> & { barcode: string }) {
+  return request<{ product: Product }>('/admin/products', {
+    method: 'POST',
+    body: JSON.stringify(product),
+  });
+}
+
+export function updateProduct(barcode: string, product: Omit<Product, 'barcode'>) {
+  return request<{ product: Product }>(`/admin/products/${encodeURIComponent(barcode)}`, {
+    method: 'PUT',
+    body: JSON.stringify(product),
+  });
+}
+
+export function deleteProduct(barcode: string) {
+  return request<{ barcode: string; deleted: boolean }>(`/admin/products/${encodeURIComponent(barcode)}`, {
+    method: 'DELETE',
+  });
+}

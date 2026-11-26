@@ -1,0 +1,524 @@
+import 'dotenv/config';
+import { timingSafeEqual } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import cors from 'cors';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import jwt from 'jsonwebtoken';
+import { neon } from '@neondatabase/serverless';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  console.error('DATABASE_URL is missing. Configure it in apps/api/.env locally or in the deployment environment.');
+  process.exit(1);
+}
+const jwtSecret = process.env.JWT_SECRET ?? '';
+const adminApiKey = process.env.ADMIN_API_KEY ?? '';
+if (jwtSecret.length < 32 || adminApiKey.length < 24) {
+  console.error('JWT_SECRET (32+ characters) and ADMIN_API_KEY (24+ characters) must be configured in the server environment.');
+  process.exit(1);
+}
+
+const sql = neon(databaseUrl);
+const app = express();
+const port = Number(process.env.PORT ?? 4000);
+const allowedOrigins = process.env.CORS_ORIGIN?.split(',').map((origin) => origin.trim()).filter(Boolean);
+
+app.use(cors({ origin: allowedOrigins?.length ? allowedOrigins : true }));
+app.use(express.json({ limit: '16kb' }));
+
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false });
+type UserRole = 'admin' | 'shopkeeper';
+
+function mapProduct(row: Record<string, unknown>) {
+  return {
+    barcode: String(row.barcode),
+    name: String(row.name),
+    brand: String(row.brand ?? ''),
+    category: String(row.category ?? 'Dairy'),
+    description: String(row.description ?? ''),
+    shelfLifeDays: row.shelf_life_days == null ? null : Number(row.shelf_life_days),
+    unitPrice: row.unit_price == null ? null : Number(row.unit_price),
+  };
+}
+
+function isValidUnitPrice(value: unknown): value is number {
+  return typeof value === 'number'
+    && Number.isFinite(value)
+    && value > 0
+    && value <= 99_999_999.99
+    && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+}
+
+function isValidBillUnitPrice(value: unknown): value is number {
+  return typeof value === 'number'
+    && Number.isFinite(value)
+    && value >= 0
+    && value <= 99_999_999.99
+    && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+}
+
+function isUserRole(value: unknown): value is UserRole {
+  return value === 'admin' || value === 'shopkeeper';
+}
+
+async function createUserAccount(username: string, passwordHash: string, role: UserRole) {
+  const isAdmin = role === 'admin';
+  return sql`
+    WITH new_user AS (
+      INSERT INTO users (username, password_hash, is_admin, role)
+      VALUES (${username}, ${passwordHash}, ${isAdmin}, ${role})
+      ON CONFLICT (username) DO NOTHING
+      RETURNING id, username, role
+    ),
+    initial_stock AS (
+      INSERT INTO product_counts (user_id, barcode, quantity)
+      SELECT new_user.id, products.barcode, 0
+      FROM new_user CROSS JOIN products
+      ON CONFLICT (user_id, barcode) DO NOTHING
+      RETURNING barcode
+    )
+    SELECT id, username, role FROM new_user
+  `;
+}
+
+function requireAuth(request: Request, response: Response, next: NextFunction) {
+  const authorization = request.header('authorization');
+  const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
+  try {
+    const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
+    if (typeof payload === 'string' || typeof payload.sub !== 'string') throw new Error('Invalid token');
+    request.userId = payload.sub;
+    next();
+  } catch {
+    response.status(401).json({ error: 'Please sign in to continue.' });
+  }
+}
+
+function requireAdmin(request: Request, response: Response, next: NextFunction) {
+  const supplied = Buffer.from(request.header('x-admin-api-key') ?? '');
+  const expected = Buffer.from(adminApiKey);
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    response.status(401).json({ error: 'Admin authorization required.' });
+    return;
+  }
+  next();
+}
+
+function requireAdminAccount(request: Request, response: Response, next: NextFunction) {
+  if (!request.userId) {
+    response.status(401).json({ error: 'Please sign in to continue.' });
+    return;
+  }
+  sql`SELECT role FROM users WHERE id = ${request.userId}`
+    .then((rows) => {
+      if (rows[0]?.role !== 'admin') {
+        response.status(403).json({ error: 'Admin access required.' });
+        return;
+      }
+      next();
+    })
+    .catch(next);
+}
+
+const authenticated = requireAuth;
+const adminOnly = requireAdmin;
+const adminAccount = requireAdminAccount;
+
+app.get('/health', (_request, response) => {
+  response.json({ status: 'ok', service: 'dairyscan-api' });
+});
+
+app.post('/auth/login', loginLimiter, async (request, response, next) => {
+  try {
+    const username = typeof request.body.username === 'string' ? request.body.username.trim().toLowerCase() : '';
+    const password = typeof request.body.password === 'string' ? request.body.password : '';
+    if (!username || !password || password.length > 200) {
+      response.status(400).json({ error: 'Enter your username and password.' });
+      return;
+    }
+    const rows = await sql`SELECT id, username, password_hash, role FROM users WHERE username = ${username}`;
+    const user = rows[0];
+    if (!user || !(await bcrypt.compare(password, String(user.password_hash)))) {
+      response.status(401).json({ error: 'Incorrect username or password.' });
+      return;
+    }
+    if (!isUserRole(user.role)) throw new Error('User has an invalid role.');
+    const token = jwt.sign({}, jwtSecret, { subject: String(user.id), algorithm: 'HS256', expiresIn: '12h' });
+    response.json({ token, user: { id: String(user.id), username: String(user.username), role: user.role, isAdmin: user.role === 'admin' } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/admin/users', adminOnly, async (request, response, next) => {
+  try {
+    const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+    const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const role = body.role ?? 'shopkeeper';
+    if (!/^[a-z0-9._-]{3,32}$/.test(username) || password.length < 10 || password.length > 200 || !isUserRole(role)) {
+      response.status(400).json({ error: 'Provide a valid username, a password of at least 10 characters, and the admin or shopkeeper role.' });
+      return;
+    }
+    const passwordHash = await bcrypt.hash(password, 12);
+    const rows = await createUserAccount(username, passwordHash, role);
+    if (!rows[0]) {
+      response.status(409).json({ error: 'That username is already in use.' });
+      return;
+    }
+    response.status(201).json({ user: { id: String(rows[0].id), username: String(rows[0].username), role: String(rows[0].role) } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/admin/accounts', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+    const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const role = body.role;
+    if (!/^[a-z0-9._-]{3,32}$/.test(username) || password.length < 10 || password.length > 200 || !isUserRole(role)) {
+      response.status(400).json({ error: 'Provide a valid username, a password of at least 10 characters, and the admin or shopkeeper role.' });
+      return;
+    }
+    const passwordHash = await bcrypt.hash(password, 12);
+    const rows = await createUserAccount(username, passwordHash, role);
+    if (!rows[0]) {
+      response.status(409).json({ error: 'That username is already in use.' });
+      return;
+    }
+    response.status(201).json({ user: { id: String(rows[0].id), username: String(rows[0].username), role: String(rows[0].role) } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/admin/products', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const { barcode, name, brand = '', category = 'Dairy', description = '', shelfLifeDays = null, unitPrice } = request.body as Record<string, unknown>;
+    if (typeof barcode !== 'string' || barcode.length < 4 || barcode.length > 64 || typeof name !== 'string' || !name.trim() || name.length > 160 || typeof brand !== 'string' || typeof category !== 'string' || typeof description !== 'string' || (shelfLifeDays !== null && (!Number.isInteger(shelfLifeDays) || Number(shelfLifeDays) < 1)) || !isValidUnitPrice(unitPrice)) {
+      response.status(400).json({ error: 'Valid product details are required.' });
+      return;
+    }
+    const rows = await sql`
+      WITH new_product AS (
+        INSERT INTO products (barcode, name, brand, category, description, shelf_life_days, unit_price)
+        VALUES (${barcode.trim()}, ${name.trim()}, ${brand.trim()}, ${category.trim()}, ${description.trim()}, ${shelfLifeDays}, ${unitPrice})
+        ON CONFLICT (barcode) DO NOTHING
+        RETURNING barcode, name, brand, category, description, shelf_life_days, unit_price
+      ),
+      initial_stock AS (
+        INSERT INTO product_counts (user_id, barcode, quantity)
+        SELECT users.id, new_product.barcode, 0
+        FROM users CROSS JOIN new_product
+        ON CONFLICT (user_id, barcode) DO NOTHING
+        RETURNING user_id
+      )
+      SELECT barcode, name, brand, category, description, shelf_life_days, unit_price
+      FROM new_product
+    `;
+    if (!rows[0]) {
+      response.status(409).json({ error: 'A product with that barcode already exists.' });
+      return;
+    }
+    response.status(201).json({ product: mapProduct(rows[0] as Record<string, unknown>) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/admin/products/:barcode', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const barcode = request.params.barcode;
+    const { name, brand = '', category = 'Dairy', description = '', shelfLifeDays = null, unitPrice } = request.body as Record<string, unknown>;
+    if (barcode.length < 4 || barcode.length > 64 || typeof name !== 'string' || !name.trim() || name.length > 160 || typeof brand !== 'string' || typeof category !== 'string' || typeof description !== 'string' || (shelfLifeDays !== null && (!Number.isInteger(shelfLifeDays) || Number(shelfLifeDays) < 1)) || !isValidUnitPrice(unitPrice)) {
+      response.status(400).json({ error: 'Valid product details are required.' });
+      return;
+    }
+    const rows = await sql`UPDATE products SET name = ${name.trim()}, brand = ${brand.trim()}, category = ${category.trim()}, description = ${description.trim()}, shelf_life_days = ${shelfLifeDays}, unit_price = ${unitPrice} WHERE barcode = ${barcode} RETURNING barcode, name, brand, category, description, shelf_life_days, unit_price`;
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Product not found.' });
+      return;
+    }
+    response.json({ product: mapProduct(rows[0] as Record<string, unknown>) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/admin/products/:barcode', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const barcode = request.params.barcode;
+    const rows = await sql`DELETE FROM products WHERE barcode = ${barcode} RETURNING barcode`;
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Product not found.' });
+      return;
+    }
+    response.json({ barcode, deleted: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/products', authenticated, async (request, response, next) => {
+  try {
+    const query = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : '';
+    const rows = query
+      ? await sql`SELECT barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE name ILIKE ${`%${query}%`} OR brand ILIKE ${`%${query}%`} OR category ILIKE ${`%${query}%`} ORDER BY name LIMIT 50`
+      : await sql`SELECT barcode, name, brand, category, description, shelf_life_days, unit_price FROM products ORDER BY name LIMIT 50`;
+    response.json({ products: rows.map((row) => mapProduct(row as Record<string, unknown>)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/products/:barcode', authenticated, async (request, response, next) => {
+  try {
+    const rows = await sql`SELECT barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE barcode = ${request.params.barcode}`;
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Product not found' });
+      return;
+    }
+    response.json({ product: mapProduct(rows[0] as Record<string, unknown>) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/checkout', authenticated, async (request, response, next) => {
+  try {
+    const submittedItems = request.body && typeof request.body === 'object' && Array.isArray(request.body.items)
+      ? request.body.items as unknown[]
+      : null;
+    if (!submittedItems || submittedItems.length < 1 || submittedItems.length > 100) {
+      response.status(400).json({ error: 'Add between 1 and 100 products to the bill.' });
+      return;
+    }
+
+    const quantities = new Map<string, { barcode: string; quantity: number; unitPrice: number | null }>();
+    for (const item of submittedItems) {
+      if (!item || typeof item !== 'object') {
+        response.status(400).json({ error: 'Each bill item needs a barcode and quantity.' });
+        return;
+      }
+      const { barcode, quantity, unitPrice } = item as Record<string, unknown>;
+      if (typeof barcode !== 'string' || barcode.trim().length < 4 || barcode.trim().length > 64 || !Number.isInteger(quantity) || Number(quantity) < 1 || Number(quantity) > 100000) {
+        response.status(400).json({ error: 'Enter a valid barcode and quantity (1–100000).' });
+        return;
+      }
+      if (unitPrice !== undefined && !isValidBillUnitPrice(unitPrice)) {
+        response.status(400).json({ error: 'Enter a valid bill unit price in INR (0–99999999.99).' });
+        return;
+      }
+      const normalizedBarcode = barcode.trim();
+      const requestedPrice = unitPrice === undefined ? null : unitPrice;
+      const existing = quantities.get(normalizedBarcode);
+      if (existing && existing.unitPrice !== requestedPrice) {
+        response.status(400).json({ error: 'Use one unit price for each product in a bill.' });
+        return;
+      }
+      const combinedQuantity = (existing?.quantity ?? 0) + Number(quantity);
+      if (combinedQuantity > 100000) {
+        response.status(400).json({ error: 'A bill item quantity cannot exceed 100000.' });
+        return;
+      }
+      quantities.set(normalizedBarcode, { barcode: normalizedBarcode, quantity: combinedQuantity, unitPrice: requestedPrice });
+    }
+
+    const items = [...quantities.values()].map(({ barcode, quantity, unitPrice }) => ({
+      barcode,
+      quantity,
+      unit_price: unitPrice,
+    }));
+    const barcodes = items.map((item) => item.barcode);
+    const results = await sql.transaction((transaction) => [
+      transaction`SELECT barcode FROM product_counts WHERE user_id = ${request.userId} AND barcode = ANY(${barcodes}::text[]) ORDER BY barcode FOR UPDATE`,
+      transaction`
+        WITH requested AS MATERIALIZED (
+          SELECT barcode, quantity, unit_price
+          FROM jsonb_to_recordset(${JSON.stringify(items)}::jsonb) AS item(barcode text, quantity integer, unit_price numeric)
+        ),
+        item_status AS MATERIALIZED (
+          SELECT
+            requested.barcode,
+            requested.quantity AS requested_quantity,
+            products.barcode IS NOT NULL AS product_exists,
+            products.name,
+            products.brand,
+            COALESCE(requested.unit_price, products.unit_price) AS unit_price,
+            COALESCE(product_counts.quantity, 0) AS available_quantity
+          FROM requested
+          LEFT JOIN products ON products.barcode = requested.barcode
+          LEFT JOIN product_counts
+            ON product_counts.user_id = ${request.userId}
+            AND product_counts.barcode = requested.barcode
+        ),
+        totals AS (
+          SELECT
+            COUNT(*) FILTER (WHERE product_exists) AS product_count,
+            COUNT(*) FILTER (WHERE unit_price IS NOT NULL) AS priced_count,
+            COALESCE(BOOL_AND(product_exists AND available_quantity >= requested_quantity), FALSE) AS has_stock
+          FROM item_status
+        ),
+        updated AS (
+          UPDATE product_counts
+          SET quantity = product_counts.quantity - requested.quantity, updated_at = NOW()
+          FROM requested CROSS JOIN totals
+          WHERE product_counts.user_id = ${request.userId}
+            AND product_counts.barcode = requested.barcode
+            AND totals.product_count = (SELECT COUNT(*) FROM requested)
+            AND totals.priced_count = (SELECT COUNT(*) FROM requested)
+            AND totals.has_stock
+          RETURNING product_counts.barcode, product_counts.quantity
+        ),
+        logged AS (
+          INSERT INTO scans (user_id, barcode)
+          SELECT ${request.userId}, barcode FROM updated
+          RETURNING id
+        )
+        SELECT
+          totals.product_count = (SELECT COUNT(*) FROM requested) AS "allProductsExist",
+          totals.priced_count = (SELECT COUNT(*) FROM requested) AS "allProductsPriced",
+          totals.has_stock AS "hasStock",
+          COALESCE((
+            SELECT json_agg(json_build_object(
+              'barcode', item_status.barcode,
+              'name', item_status.name,
+              'brand', item_status.brand,
+              'quantity', item_status.requested_quantity,
+              'unitPrice', item_status.unit_price,
+              'lineTotal', item_status.unit_price * item_status.requested_quantity,
+              'remainingQuantity', updated.quantity
+            ) ORDER BY item_status.name)
+            FROM item_status
+            JOIN updated ON updated.barcode = item_status.barcode
+          ), '[]'::json) AS items,
+          COALESCE((
+            SELECT SUM(item_status.unit_price * item_status.requested_quantity)
+            FROM item_status
+            JOIN updated ON updated.barcode = item_status.barcode
+          ), 0) AS total,
+          COALESCE((
+            SELECT json_agg(json_build_object(
+              'barcode', barcode,
+              'availableQuantity', available_quantity
+            ) ORDER BY barcode)
+            FROM item_status
+          ), '[]'::json) AS availability
+        FROM totals
+      `,
+    ]);
+
+    const checkout = results[1][0] as Record<string, unknown> | undefined;
+    if (!checkout?.allProductsExist) {
+      response.status(404).json({ error: 'A product in this bill is no longer in the catalog.' });
+      return;
+    }
+    if (!checkout.allProductsPriced) {
+      response.status(409).json({ error: 'Set an INR unit price for every item before generating the bill.' });
+      return;
+    }
+    if (!checkout.hasStock) {
+      response.status(409).json({ error: 'Not enough stock to complete the bill.', availability: checkout.availability });
+      return;
+    }
+
+    const billItems = (checkout.items as Array<Record<string, unknown>>).map((item) => ({
+      barcode: String(item.barcode),
+      name: String(item.name),
+      brand: String(item.brand ?? ''),
+      quantity: Number(item.quantity),
+      unitPrice: Number(item.unitPrice),
+      lineTotal: Number(item.lineTotal),
+      remainingQuantity: Number(item.remainingQuantity),
+    }));
+    response.json({
+      bill: {
+        generatedAt: new Date().toISOString(),
+        currency: 'INR',
+        items: billItems,
+        total: Number(checkout.total),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/inventory', authenticated, async (request, response, next) => {
+  try {
+    const rows = await sql`SELECT p.barcode, p.name, p.brand, p.category, p.description, p.shelf_life_days, p.unit_price, pc.quantity, pc.updated_at FROM product_counts pc JOIN products p ON p.barcode = pc.barcode WHERE pc.user_id = ${request.userId} AND pc.quantity > 0 ORDER BY p.name`;
+    response.json({ products: rows.map((row) => ({ ...mapProduct(row as Record<string, unknown>), quantity: Number(row.quantity), updatedAt: new Date(String(row.updated_at)).toISOString() })) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/inventory/:barcode/add', authenticated, async (request, response, next) => {
+  try {
+    const barcode = request.params.barcode;
+    const increment = request.body.quantity ?? 1;
+    if (barcode.length < 4 || barcode.length > 64 || !Number.isInteger(increment) || Number(increment) < 1 || Number(increment) > 1000) {
+      response.status(400).json({ error: 'Enter a valid barcode and quantity (1–1000).' });
+      return;
+    }
+    const productRows = await sql`SELECT barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE barcode = ${barcode}`;
+    if (!productRows[0]) {
+      response.status(404).json({ error: 'Product not found. Ask your admin to add this barcode to the catalog.' });
+      return;
+    }
+    const counts = await sql`INSERT INTO product_counts (user_id, barcode, quantity) VALUES (${request.userId}, ${barcode}, ${Number(increment)}) ON CONFLICT (user_id, barcode) DO UPDATE SET quantity = product_counts.quantity + EXCLUDED.quantity, updated_at = NOW() RETURNING quantity`;
+    await sql`INSERT INTO scans (user_id, barcode) VALUES (${request.userId}, ${barcode})`;
+    response.status(200).json({ product: mapProduct(productRows[0] as Record<string, unknown>), quantity: Number(counts[0].quantity) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/inventory/:barcode', authenticated, async (request, response, next) => {
+  try {
+    const barcode = request.params.barcode;
+    const quantity = request.body.quantity;
+    if (barcode.length < 4 || barcode.length > 64 || !Number.isInteger(quantity) || Number(quantity) < 0 || Number(quantity) > 100000) {
+      response.status(400).json({ error: 'Enter a quantity from 0 to 100000.' });
+      return;
+    }
+    const rows = await sql`INSERT INTO product_counts (user_id, barcode, quantity) SELECT ${request.userId}, p.barcode, ${Number(quantity)} FROM products p WHERE p.barcode = ${barcode} ON CONFLICT (user_id, barcode) DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = NOW() RETURNING quantity`;
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Product not found. Ask your admin to add this barcode to the catalog.' });
+      return;
+    }
+    response.json({ barcode, quantity: Number(rows[0].quantity) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/scans', authenticated, async (request, response, next) => {
+  try {
+    const rows = await sql`SELECT s.id, s.barcode, s.scanned_at, p.name, p.brand, p.category, p.description, p.shelf_life_days FROM scans s LEFT JOIN products p ON p.barcode = s.barcode WHERE s.user_id = ${request.userId} ORDER BY s.scanned_at DESC LIMIT 100`;
+    response.json({ scans: rows.map((row) => ({ id: Number(row.id), barcode: String(row.barcode), scannedAt: new Date(String(row.scanned_at)).toISOString(), product: row.name == null ? null : mapProduct(row as Record<string, unknown>) })) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+  if (error instanceof SyntaxError && 'body' in error) {
+    console.error('API request failed: malformed JSON request body.');
+    response.status(400).json({ error: 'Invalid JSON request body.' });
+    return;
+  }
+  console.error('API request failed:', error instanceof Error ? error.message : 'Unknown error');
+  response.status(500).json({ error: 'The server could not complete the request.' });
+});
+
+export default app;
+
+if (process.env.VERCEL !== '1') {
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`DairyScan API listening on http://localhost:${port}`);
+  });
+}
