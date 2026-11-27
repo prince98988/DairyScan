@@ -4,8 +4,13 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   is_admin BOOLEAN NOT NULL DEFAULT FALSE,
-  role TEXT NOT NULL DEFAULT 'shopkeeper' CHECK (role IN ('admin', 'shopkeeper'))
+  role TEXT NOT NULL DEFAULT 'shopkeeper' CHECK (role IN ('admin', 'shopkeeper')),
+  shopkeeper_name TEXT NOT NULL DEFAULT '',
+  shop_location TEXT NOT NULL DEFAULT ''
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS shopkeeper_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_location TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS products (
   barcode TEXT PRIMARY KEY,
@@ -37,10 +42,29 @@ CREATE TABLE IF NOT EXISTS scans (
   scanned_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS sales (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  total NUMERIC(20, 2) NOT NULL CHECK (total >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS sale_items (
+  sale_id BIGINT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+  barcode TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  unit_price NUMERIC(10, 2) NOT NULL CHECK (unit_price >= 0),
+  line_total NUMERIC(20, 2) NOT NULL CHECK (line_total >= 0),
+  PRIMARY KEY (sale_id, barcode)
+);
+
 -- Upgrade an earlier install that stored scans by anonymous device ID.
 ALTER TABLE scans ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users(id) ON DELETE CASCADE;
 ALTER TABLE scans ALTER COLUMN device_id DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS scans_user_scanned_idx ON scans (user_id, scanned_at DESC);
+CREATE INDEX IF NOT EXISTS sales_user_generated_idx ON sales (user_id, generated_at DESC);
+CREATE INDEX IF NOT EXISTS sale_items_barcode_idx ON sale_items (barcode);
 CREATE INDEX IF NOT EXISTS products_name_idx ON products (LOWER(name));
 CREATE INDEX IF NOT EXISTS product_counts_user_idx ON product_counts (user_id, updated_at DESC);
 

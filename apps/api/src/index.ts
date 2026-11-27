@@ -62,14 +62,20 @@ function isUserRole(value: unknown): value is UserRole {
   return value === 'admin' || value === 'shopkeeper';
 }
 
-async function createUserAccount(username: string, passwordHash: string, role: UserRole) {
+function isValidAccountId(value: unknown): value is string {
+  return typeof value === 'string'
+    && /^[1-9]\d{0,18}$/.test(value)
+    && BigInt(value) <= 9_223_372_036_854_775_807n;
+}
+
+async function createUserAccount(username: string, passwordHash: string, role: UserRole, shopkeeperName = '', shopLocation = '') {
   const isAdmin = role === 'admin';
   return sql`
     WITH new_user AS (
-      INSERT INTO users (username, password_hash, is_admin, role)
-      VALUES (${username}, ${passwordHash}, ${isAdmin}, ${role})
+      INSERT INTO users (username, password_hash, is_admin, role, shopkeeper_name, shop_location)
+      VALUES (${username}, ${passwordHash}, ${isAdmin}, ${role}, ${shopkeeperName}, ${shopLocation})
       ON CONFLICT (username) DO NOTHING
-      RETURNING id, username, role
+      RETURNING id, username, role, shopkeeper_name, shop_location, created_at
     ),
     initial_stock AS (
       INSERT INTO product_counts (user_id, barcode, quantity)
@@ -78,7 +84,7 @@ async function createUserAccount(username: string, passwordHash: string, role: U
       ON CONFLICT (user_id, barcode) DO NOTHING
       RETURNING barcode
     )
-    SELECT id, username, role FROM new_user
+    SELECT id, username, role, shopkeeper_name, shop_location, created_at FROM new_user
   `;
 }
 
@@ -157,17 +163,26 @@ app.post('/admin/users', adminOnly, async (request, response, next) => {
     const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const role = body.role ?? 'shopkeeper';
-    if (!/^[a-z0-9._-]{3,32}$/.test(username) || password.length < 10 || password.length > 200 || !isUserRole(role)) {
+    const shopkeeperName = typeof body.shopkeeperName === 'string' ? body.shopkeeperName.trim() : '';
+    const shopLocation = typeof body.shopLocation === 'string' ? body.shopLocation.trim() : '';
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)
+      || password.length < 10
+      || password.length > 200
+      || !isUserRole(role)
+      || (body.shopkeeperName !== undefined && typeof body.shopkeeperName !== 'string')
+      || (body.shopLocation !== undefined && typeof body.shopLocation !== 'string')
+      || shopkeeperName.length > 120
+      || shopLocation.length > 200) {
       response.status(400).json({ error: 'Provide a valid username, a password of at least 10 characters, and the admin or shopkeeper role.' });
       return;
     }
     const passwordHash = await bcrypt.hash(password, 12);
-    const rows = await createUserAccount(username, passwordHash, role);
+    const rows = await createUserAccount(username, passwordHash, role, shopkeeperName, shopLocation);
     if (!rows[0]) {
       response.status(409).json({ error: 'That username is already in use.' });
       return;
     }
-    response.status(201).json({ user: { id: String(rows[0].id), username: String(rows[0].username), role: String(rows[0].role) } });
+    response.status(201).json({ user: { id: String(rows[0].id), username: String(rows[0].username), role: String(rows[0].role), shopkeeperName: String(rows[0].shopkeeper_name), shopLocation: String(rows[0].shop_location), createdAt: new Date(String(rows[0].created_at)).toISOString() } });
   } catch (error) {
     next(error);
   }
@@ -179,17 +194,147 @@ app.post('/admin/accounts', authenticated, adminAccount, async (request, respons
     const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const role = body.role;
-    if (!/^[a-z0-9._-]{3,32}$/.test(username) || password.length < 10 || password.length > 200 || !isUserRole(role)) {
-      response.status(400).json({ error: 'Provide a valid username, a password of at least 10 characters, and the admin or shopkeeper role.' });
+    const shopkeeperName = typeof body.shopkeeperName === 'string' ? body.shopkeeperName.trim() : '';
+    const shopLocation = typeof body.shopLocation === 'string' ? body.shopLocation.trim() : '';
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)
+      || password.length < 10
+      || password.length > 200
+      || !isUserRole(role)
+      || (body.shopkeeperName !== undefined && typeof body.shopkeeperName !== 'string')
+      || (body.shopLocation !== undefined && typeof body.shopLocation !== 'string')
+      || shopkeeperName.length > 120
+      || shopLocation.length > 200
+      || (role === 'shopkeeper' && (!shopkeeperName || !shopLocation))) {
+      response.status(400).json({ error: 'Provide a valid username and password, a role, and shopkeeper name and location for shopkeeper accounts.' });
       return;
     }
     const passwordHash = await bcrypt.hash(password, 12);
-    const rows = await createUserAccount(username, passwordHash, role);
+    const rows = await createUserAccount(username, passwordHash, role, shopkeeperName, shopLocation);
     if (!rows[0]) {
       response.status(409).json({ error: 'That username is already in use.' });
       return;
     }
-    response.status(201).json({ user: { id: String(rows[0].id), username: String(rows[0].username), role: String(rows[0].role) } });
+    response.status(201).json({ user: { id: String(rows[0].id), username: String(rows[0].username), role: String(rows[0].role), shopkeeperName: String(rows[0].shopkeeper_name), shopLocation: String(rows[0].shop_location), createdAt: new Date(String(rows[0].created_at)).toISOString() } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/admin/accounts', authenticated, adminAccount, async (_request, response, next) => {
+  try {
+    const rows = await sql`SELECT id, username, role, shopkeeper_name, shop_location, created_at FROM users ORDER BY created_at DESC, id DESC`;
+    response.json({
+      users: rows.map((row) => ({
+        id: String(row.id),
+        username: String(row.username),
+        role: String(row.role),
+        shopkeeperName: String(row.shopkeeper_name ?? ''),
+        shopLocation: String(row.shop_location ?? ''),
+        createdAt: new Date(String(row.created_at)).toISOString(),
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/admin/accounts/:id', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const id = request.params.id;
+    const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+    const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+    const role = body.role;
+    const shopkeeperName = typeof body.shopkeeperName === 'string' ? body.shopkeeperName.trim() : '';
+    const shopLocation = typeof body.shopLocation === 'string' ? body.shopLocation.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!isValidAccountId(id)) {
+      response.status(400).json({ error: 'A valid account ID is required.' });
+      return;
+    }
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)
+      || !isUserRole(role)
+      || (body.shopkeeperName !== undefined && typeof body.shopkeeperName !== 'string')
+      || (body.shopLocation !== undefined && typeof body.shopLocation !== 'string')
+      || shopkeeperName.length > 120
+      || shopLocation.length > 200
+      || (body.password !== undefined && typeof body.password !== 'string')
+      || (role === 'shopkeeper' && (!shopkeeperName || !shopLocation))
+      || (password.length > 0 && (password.length < 10 || password.length > 200))) {
+      response.status(400).json({ error: 'Enter a valid username, role, shopkeeper name and location. A new password must be at least 10 characters.' });
+      return;
+    }
+    if (request.userId === id && role !== 'admin') {
+      response.status(400).json({ error: 'You cannot change your own account to shopkeeper.' });
+      return;
+    }
+    const existing = await sql`SELECT id FROM users WHERE id = ${id}`;
+    if (!existing[0]) {
+      response.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    const duplicate = await sql`SELECT id FROM users WHERE username = ${username} AND id <> ${id}`;
+    if (duplicate[0]) {
+      response.status(409).json({ error: 'That username is already in use.' });
+      return;
+    }
+    const passwordHash = password ? await bcrypt.hash(password, 12) : null;
+    const results = await sql.transaction((transaction) => [
+      transaction`SELECT pg_advisory_xact_lock(734921)`,
+      transaction`
+        UPDATE users
+        SET username = ${username},
+            role = ${role},
+            is_admin = ${role === 'admin'},
+            shopkeeper_name = ${shopkeeperName},
+            shop_location = ${shopLocation},
+            password_hash = CASE WHEN ${passwordHash} IS NULL THEN password_hash ELSE ${passwordHash} END
+        WHERE id = ${id}
+          AND (users.role <> 'admin' OR ${role} = 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)
+        RETURNING id, username, role, shopkeeper_name, shop_location, created_at
+      `,
+    ]);
+    const rows = results[1];
+    if (!rows[0]) {
+      response.status(409).json({ error: 'The last admin account cannot be changed to a shopkeeper.' });
+      return;
+    }
+    const user = rows[0];
+    response.json({ user: { id: String(user.id), username: String(user.username), role: String(user.role), shopkeeperName: String(user.shopkeeper_name), shopLocation: String(user.shop_location), createdAt: new Date(String(user.created_at)).toISOString() } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/admin/accounts/:id', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const id = request.params.id;
+    if (!isValidAccountId(id)) {
+      response.status(400).json({ error: 'A valid account ID is required.' });
+      return;
+    }
+    if (request.userId === id) {
+      response.status(400).json({ error: 'You cannot delete the account you are currently using.' });
+      return;
+    }
+    const results = await sql.transaction((transaction) => [
+      transaction`SELECT pg_advisory_xact_lock(734921)`,
+      transaction`
+        DELETE FROM users
+        WHERE id = ${id}
+          AND (role <> 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)
+        RETURNING id
+      `,
+    ]);
+    if (!results[1][0]) {
+      const existing = await sql`SELECT role FROM users WHERE id = ${id}`;
+      if (!existing[0]) {
+        response.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+      response.status(409).json({ error: 'The last admin account cannot be deleted.' });
+      return;
+    }
+    response.json({ id, deleted: true });
   } catch (error) {
     next(error);
   }
@@ -373,6 +518,30 @@ app.post('/checkout', authenticated, async (request, response, next) => {
             AND totals.has_stock
           RETURNING product_counts.barcode, product_counts.quantity
         ),
+        saved_sale AS (
+          INSERT INTO sales (user_id, total)
+          SELECT
+            ${request.userId},
+            SUM(item_status.unit_price * item_status.requested_quantity)
+          FROM item_status
+          JOIN updated ON updated.barcode = item_status.barcode
+          HAVING COUNT(*) = (SELECT COUNT(*) FROM requested)
+          RETURNING id, generated_at
+        ),
+        saved_sale_items AS (
+          INSERT INTO sale_items (sale_id, barcode, product_name, quantity, unit_price, line_total)
+          SELECT
+            saved_sale.id,
+            item_status.barcode,
+            item_status.name,
+            item_status.requested_quantity,
+            item_status.unit_price,
+            item_status.unit_price * item_status.requested_quantity
+          FROM saved_sale
+          CROSS JOIN item_status
+          JOIN updated ON updated.barcode = item_status.barcode
+          RETURNING sale_id
+        ),
         logged AS (
           INSERT INTO scans (user_id, barcode)
           SELECT ${request.userId}, barcode FROM updated
@@ -406,7 +575,9 @@ app.post('/checkout', authenticated, async (request, response, next) => {
               'availableQuantity', available_quantity
             ) ORDER BY barcode)
             FROM item_status
-          ), '[]'::json) AS availability
+          ), '[]'::json) AS availability,
+          (SELECT generated_at FROM saved_sale) AS "generatedAt",
+          (SELECT COUNT(*) FROM saved_sale_items) AS "savedSaleItemCount"
         FROM totals
       `,
     ]);
@@ -436,11 +607,130 @@ app.post('/checkout', authenticated, async (request, response, next) => {
     }));
     response.json({
       bill: {
-        generatedAt: new Date().toISOString(),
+        generatedAt: new Date(String(checkout.generatedAt)).toISOString(),
         currency: 'INR',
         items: billItems,
         total: Number(checkout.total),
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/analytics', authenticated, async (request, response, next) => {
+  try {
+    const period = request.query.period ?? 'today';
+    if (typeof period !== 'string' || !['today', '7d', '30d', 'all'].includes(period)) {
+      response.status(400).json({ error: 'Choose a valid analytics period: today, 7d, 30d, or all.' });
+      return;
+    }
+    const accountRows = await sql`SELECT role FROM users WHERE id = ${request.userId}`;
+    if (!accountRows[0] || !isUserRole(accountRows[0].role)) {
+      response.status(401).json({ error: 'Please sign in to continue.' });
+      return;
+    }
+    const isAdmin = accountRows[0].role === 'admin';
+    const lowStockThreshold = 5;
+    const rows = await sql`
+      WITH filtered_sales AS MATERIALIZED (
+        SELECT id, total
+        FROM sales
+        WHERE (${isAdmin} OR user_id = ${request.userId})
+          AND generated_at >= CASE
+            WHEN ${period} = 'today' THEN date_trunc('day', NOW() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'
+            WHEN ${period} = '7d' THEN NOW() - INTERVAL '7 days'
+            WHEN ${period} = '30d' THEN NOW() - INTERVAL '30 days'
+            ELSE '-infinity'::timestamptz
+          END
+      ),
+      sales_summary AS (
+        SELECT COUNT(*) AS sales_count, COALESCE(SUM(total), 0) AS revenue
+        FROM filtered_sales
+      ),
+      units_summary AS (
+        SELECT COALESCE(SUM(sale_items.quantity), 0) AS units_sold
+        FROM sale_items
+        JOIN filtered_sales ON filtered_sales.id = sale_items.sale_id
+      ),
+      top_products AS (
+        SELECT
+          sale_items.barcode,
+          MAX(sale_items.product_name) AS product_name,
+          SUM(sale_items.quantity) AS units_sold,
+          SUM(sale_items.line_total) AS revenue
+        FROM sale_items
+        JOIN filtered_sales ON filtered_sales.id = sale_items.sale_id
+        GROUP BY sale_items.barcode
+        ORDER BY units_sold DESC, revenue DESC, product_name
+        LIMIT 5
+      ),
+      stock_by_product AS (
+        SELECT
+          products.barcode,
+          products.name,
+          COALESCE(SUM(product_counts.quantity), 0) AS quantity
+        FROM products
+        LEFT JOIN product_counts
+          ON product_counts.barcode = products.barcode
+          AND (${isAdmin} OR product_counts.user_id = ${request.userId})
+        GROUP BY products.barcode, products.name
+      ),
+      stock_summary AS (
+        SELECT
+          COALESCE(SUM(quantity), 0) AS current_stock_units,
+          COUNT(*) FILTER (WHERE quantity <= ${lowStockThreshold}) AS low_stock_count
+        FROM stock_by_product
+      ),
+      low_stock_products AS (
+        SELECT name, quantity
+        FROM stock_by_product
+        WHERE quantity <= ${lowStockThreshold}
+        ORDER BY quantity, name
+        LIMIT 10
+      )
+      SELECT
+        sales_summary.sales_count,
+        sales_summary.revenue,
+        units_summary.units_sold,
+        stock_summary.current_stock_units,
+        stock_summary.low_stock_count,
+        COALESCE((
+          SELECT json_agg(json_build_object(
+            'name', product_name,
+            'unitsSold', units_sold,
+            'revenue', revenue
+          ) ORDER BY units_sold DESC, revenue DESC, product_name)
+          FROM top_products
+        ), '[]'::json) AS top_products,
+        COALESCE((
+          SELECT json_agg(json_build_object('name', name, 'quantity', quantity) ORDER BY quantity, name)
+          FROM low_stock_products
+        ), '[]'::json) AS low_stock_products
+      FROM sales_summary
+      CROSS JOIN units_summary
+      CROSS JOIN stock_summary
+    `;
+    const result = rows[0];
+    if (!result) throw new Error('Analytics query returned no result.');
+    response.json({
+      period,
+      scope: isAdmin ? 'all' : 'own',
+      salesCount: Number(result.sales_count),
+      revenue: Number(result.revenue),
+      unitsSold: Number(result.units_sold),
+      currentStockUnits: Number(result.current_stock_units),
+      lowStockCount: Number(result.low_stock_count),
+      lowStockThreshold,
+      topProducts: (result.top_products as Array<Record<string, unknown>>).map((product) => ({
+        name: String(product.name),
+        unitsSold: Number(product.unitsSold),
+        revenue: Number(product.revenue),
+      })),
+      lowStockProducts: (result.low_stock_products as Array<Record<string, unknown>>).map((product) => ({
+        name: String(product.name),
+        quantity: Number(product.quantity),
+      })),
     });
   } catch (error) {
     next(error);

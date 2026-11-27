@@ -40,6 +40,14 @@ export type Product = {
 export type InventoryItem = Product & { quantity: number; updatedAt: string };
 export type ScanRecord = { id: number; barcode: string; scannedAt: string; product: Product | null };
 export type UserRole = 'admin' | 'shopkeeper';
+export type ManagedAccount = {
+  id: string;
+  username: string;
+  role: UserRole;
+  shopkeeperName: string;
+  shopLocation: string;
+  createdAt: string;
+};
 export type AuthUser = { id: string; username: string; role: UserRole; isAdmin: boolean };
 export type BillItem = {
   barcode: string;
@@ -51,6 +59,19 @@ export type BillItem = {
   remainingQuantity: number;
 };
 export type Bill = { generatedAt: string; currency: 'INR'; items: BillItem[]; total: number };
+export type AnalyticsPeriod = 'today' | '7d' | '30d' | 'all';
+export type Analytics = {
+  period: AnalyticsPeriod;
+  scope: 'all' | 'own';
+  salesCount: number;
+  revenue: number;
+  unitsSold: number;
+  currentStockUnits: number;
+  lowStockCount: number;
+  lowStockThreshold: number;
+  topProducts: Array<{ name: string; unitsSold: number; revenue: number }>;
+  lowStockProducts: Array<{ name: string; quantity: number }>;
+};
 
 const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 const TOKEN_KEY = 'dairyscan.auth-token';
@@ -142,10 +163,31 @@ export function getScanHistory() {
   return request<{ scans: ScanRecord[] }>('/scans');
 }
 
-export function createAccount(username: string, password: string, role: UserRole) {
-  return request<{ user: { id: string; username: string; role: UserRole } }>('/admin/accounts', {
+export function getAnalytics(period: AnalyticsPeriod) {
+  return request<Analytics>(`/analytics?period=${period}`);
+}
+
+export function createAccount(account: { username: string; password: string; role: UserRole; shopkeeperName: string; shopLocation: string }) {
+  return request<{ user: ManagedAccount }>('/admin/accounts', {
     method: 'POST',
-    body: JSON.stringify({ username, password, role }),
+    body: JSON.stringify(account),
+  });
+}
+
+export function getAccounts() {
+  return request<{ users: ManagedAccount[] }>('/admin/accounts');
+}
+
+export function updateAccount(id: string, account: { username: string; role: UserRole; shopkeeperName: string; shopLocation: string; password?: string }) {
+  return request<{ user: ManagedAccount }>(`/admin/accounts/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(account),
+  });
+}
+
+export function deleteAccount(id: string) {
+  return request<{ id: string; deleted: boolean }>(`/admin/accounts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
 }
 

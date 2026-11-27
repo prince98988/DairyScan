@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getInventory, getProduct, generateBill, type Bill, type Product } from '@/lib/api';
+import { getInventory, getProduct, generateBill, type Product } from '@/lib/api';
+import { setCurrentBill } from '@/lib/current-bill';
 
 const green = '#245B45';
 type SelectedProduct = Product & { stockQuantity: number };
@@ -24,40 +23,6 @@ function parseBillPrice(value: string) {
   return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[character] ?? character);
-}
-
-function createBillHtml(bill: Bill) {
-  const rows = bill.items.map((item) => `
-    <tr>
-      <td>${escapeHtml(item.name)}<small>${escapeHtml(item.barcode)}</small></td>
-      <td>${item.quantity}</td>
-      <td>${formatINR(item.unitPrice)}</td>
-      <td>${formatINR(item.lineTotal)}</td>
-    </tr>
-  `).join('');
-
-  return `<!doctype html>
-    <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>
-      body { font-family: Arial, sans-serif; color: #26372c; padding: 24px; }
-      h1 { margin: 0 0 6px; color: #245b45; } .date { color: #788078; margin-bottom: 24px; }
-      table { width: 100%; border-collapse: collapse; } th, td { padding: 12px 8px; border-bottom: 1px solid #e5e9e2; text-align: left; }
-      th { color: #68756b; font-size: 12px; } td { font-size: 14px; } small { display: block; color: #929a93; margin-top: 4px; }
-      .total { text-align: right; font-size: 20px; font-weight: bold; margin-top: 22px; }
-    </style></head>
-    <body><h1>DairyScan Bill</h1><div class="date">${escapeHtml(new Date(bill.generatedAt).toLocaleString('en-IN'))}</div>
-    <table><thead><tr><th>Product</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="total">Total: ${formatINR(bill.total)}</div></body></html>`;
-}
-
 export default function ScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(true);
@@ -69,7 +34,6 @@ export default function ScannerScreen() {
   const [manualBarcode, setManualBarcode] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [error, setError] = useState('');
-  const [status, setStatus] = useState('');
 
   const selectBarcode = async (value: string) => {
     const barcode = value.trim();
@@ -77,7 +41,6 @@ export default function ScannerScreen() {
     setScanning(false);
     setBusy(true);
     setError('');
-    setStatus('');
     try {
       const [productResult, inventoryResult] = await Promise.all([getProduct(barcode), getInventory()]);
       const stock = inventoryResult.products.find((item) => item.barcode === barcode)?.quantity ?? 0;
@@ -163,7 +126,6 @@ export default function ScannerScreen() {
     if (cart.length === 0 || cart.some((item) => parseBillPrice(item.priceText) == null) || busy) return;
     setBusy(true);
     setError('');
-    setStatus('');
     try {
       const billItems = cart.map((item) => {
         const unitPrice = parseBillPrice(item.priceText);
@@ -175,22 +137,8 @@ export default function ScannerScreen() {
         };
       });
       const { bill } = await generateBill(billItems);
-      setCart([]);
-      setSelectedProduct(null);
-      setScanning(false);
-      try {
-        const html = createBillHtml(bill);
-        if (Platform.OS === 'web') {
-          await Print.printAsync({ html });
-        } else {
-          const file = await Print.printToFileAsync({ html });
-          if (!await Sharing.isAvailableAsync()) throw new Error(`PDF created at ${file.uri}, but sharing is not available on this device.`);
-          await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: 'Share DairyScan bill', UTI: 'com.adobe.pdf' });
-        }
-        setStatus('Bill generated and stock deducted.');
-      } catch (caught) {
-        setError(`Bill generated and stock deducted, but the PDF could not be opened: ${caught instanceof Error ? caught.message : 'Unknown PDF error'}`);
-      }
+      setCurrentBill(bill);
+      router.replace('/bill');
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not generate the bill.');
     } finally {
@@ -267,8 +215,6 @@ export default function ScannerScreen() {
         ) : null}
 
         {error ? <View style={styles.notice}><Ionicons name="alert-circle-outline" size={19} color="#9B7443" /><Text style={styles.noticeText}>{error}</Text></View> : null}
-        {status ? <View style={styles.success}><Ionicons name="checkmark-circle-outline" size={19} color={green} /><Text style={styles.successText}>{status}</Text></View> : null}
-
         <View style={styles.cartHeader}><View><Text style={styles.sectionTitle}>Bill items</Text><Text style={styles.sectionHint}>{cart.length} product{cart.length === 1 ? '' : 's'} staged</Text></View><Ionicons name="receipt-outline" size={21} color="#8E9B77" /></View>
         {cart.length === 0 ? <Text style={styles.empty}>Scanned items will appear here. They are not deducted until you generate the bill.</Text> : cart.map((item) => {
           const linePrice = parseBillPrice(item.priceText);
@@ -347,8 +293,6 @@ const styles = StyleSheet.create({
   addButton: { width: 43, height: 43, borderRadius: 12, backgroundColor: green, alignItems: 'center', justifyContent: 'center' },
   notice: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, padding: 11, borderRadius: 13, backgroundColor: '#F2EDE2' },
   noticeText: { flex: 1, color: '#756747', fontSize: 12, lineHeight: 17 },
-  success: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, padding: 11, borderRadius: 13, backgroundColor: '#E7EEE3' },
-  successText: { flex: 1, color: green, fontSize: 12 },
   cartHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 8 },
   sectionTitle: { color: '#29382E', fontSize: 17, fontWeight: '700' },
   sectionHint: { color: '#858D86', fontSize: 11, marginTop: 3 },

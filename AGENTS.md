@@ -32,6 +32,8 @@ DairyScan is a cross-platform Expo / React Native TypeScript mobile app for Andr
 - No public sign-up.
 - Admin creates accounts in the Admin tab or through protected admin endpoints; there is no public sign-up.
 - Accounts have either the `admin` or `shopkeeper` role. Admins set passwords, which are hashed with bcrypt before storage.
+- Shopkeeper accounts store a shopkeeper name and shop location; admins can list, edit, reset passwords, and delete accounts.
+- Account deletion also removes that user's inventory and scan history; the active and last admin accounts cannot be deleted or demoted.
 - Shopkeepers can scan products and update only their own stock quantities. They cannot manage catalog entries or accounts.
 - Usernames contain 3–32 lowercase letters, numbers, dots, underscores, or hyphens.
 - Passwords must contain at least 10 characters and are hashed with bcrypt at cost 12.
@@ -50,6 +52,9 @@ DairyScan is a cross-platform Expo / React Native TypeScript mobile app for Andr
 - Manual barcode stock additions accept a quantity and record a scan.
 - Camera scans stage items and requested quantities in a bill; stock is checked and deducted only when the bill is generated.
 - Shopkeepers can set a per-bill INR unit price for each item; price overrides do not modify the catalog.
+- Completed checkouts record bill totals and item quantities/prices for sales analytics.
+- Admins can view analytics across accounts; shopkeepers can view only their own sales and stock analytics.
+- Analytics defaults to today, with 7-day, 30-day, and all-time sales periods; low stock means 5 or fewer units.
 - Plus/minus controls update the user's quantity.
 - Every user has one `product_counts` row per catalog product; new rows start at quantity zero.
 - Setting quantity to zero retains the zero-quantity row, which is hidden from the inventory list.
@@ -76,22 +81,27 @@ DairyScan is a cross-platform Expo / React Native TypeScript mobile app for Andr
 - Admin sign-in receives `isAdmin: true` and the mobile app shows an Admin tab.
 - Admins can add, update, and delete catalog products from the mobile Admin screen.
 - Admins can create accounts with the `admin` or `shopkeeper` role from the user-management screen.
+- Admins can list, edit, and delete accounts; shopkeeper name and location are editable account fields.
 - Product management routes require both a valid bearer JWT and a database-backed admin account.
 
 ## Database schema
 
 Neon PostgreSQL tables:
 
-- `users`: account ID, lowercase unique username, bcrypt password hash, role, creation time.
+- `users`: account ID, lowercase unique username, bcrypt password hash, role, shopkeeper name, shop location, creation time.
 - `products`: barcode primary key, name, INR unit price, brand, category, description, shelf-life days, creation time.
 - `product_counts`: composite key of `user_id` and `barcode`, non-negative quantity (zero by default), and update time.
 - `scans`: scan ID, authenticated user ID, legacy optional device ID, barcode, and scan time.
+- `sales`: completed bill ID, authenticated seller ID, generation time, and bill total.
+- `sale_items`: bill item snapshot with product name, quantity, unit price, and line total.
 
 Key relationships:
 
 - `product_counts.user_id` references `users.id` with cascade deletion.
 - `product_counts.barcode` references `products.barcode` with cascade deletion.
 - `scans.user_id` references `users.id` with cascade deletion.
+- `sales.user_id` references `users.id` with cascade deletion.
+- `sale_items.sale_id` references `sales.id` with cascade deletion.
 
 Quantities must remain non-negative. Zero-quantity stock rows are retained and excluded from inventory queries.
 
@@ -102,10 +112,16 @@ Public:
 - `GET /health`: service health status.
 - `POST /auth/login`: username/password login; no public sign-up.
 
-Admin-protected with `x-admin-api-key`:
+Admin API key:
 
 - `POST /admin/users`: provision a user.
-- `POST /admin/accounts`: create a role-bearing account; requires an authenticated admin account.
+
+Authenticated admin account:
+
+- `POST /admin/accounts`: create a role-bearing account.
+- `GET /admin/accounts`: list accounts.
+- `PUT /admin/accounts/:id`: edit account details and optionally reset its password.
+- `DELETE /admin/accounts/:id`: delete an account and dependent inventory/history.
 - `POST /admin/products`: add a product catalog entry.
 
 Authenticated with bearer JWT:
@@ -116,6 +132,7 @@ Authenticated with bearer JWT:
 - `POST /inventory/:barcode/add`: add quantity and record a scan.
 - `PUT /inventory/:barcode`: set quantity; zero is retained as a stock row and excluded from the inventory list.
 - `POST /checkout`: atomically validate stock and bill prices, deduct the requested quantities, record scans, and return bill line items and totals. Optional unit-price overrides are bill-only.
+- `GET /analytics?period=today|7d|30d|all`: sales and stock analytics scoped to the signed-in shopkeeper, or all accounts for admins.
 - `GET /scans`: get the signed-in user's scan history.
 
 Authenticated admin product management:
@@ -132,8 +149,10 @@ The authenticated user ID must come from verified JWT `sub`, never from a reques
 - `apps/mobile/app/login.tsx`: username/password login.
 - `apps/mobile/app/(tabs)/index.tsx`: personal inventory, manual barcode entry, quantity controls, and inventory search.
 - `apps/mobile/app/(tabs)/history.tsx`: authenticated scan history.
-- `apps/mobile/app/(tabs)/users.tsx`: admin-only account creation with role selection.
+- `apps/mobile/app/(tabs)/analytics.tsx`: role-scoped sales and inventory analytics.
+- `apps/mobile/app/(tabs)/users.tsx`: admin-only account creation and user list, editing, and deletion.
 - `apps/mobile/app/scanner.tsx`: camera permissions and barcode scanning.
+- `apps/mobile/app/bill.tsx`: formatted checkout receipt with print and PDF-sharing actions.
 - `apps/mobile/app/product/[barcode].tsx`: product detail view.
 - `apps/mobile/lib/api.ts`: API URL, bearer-token requests, and inventory/catalog types.
 - `apps/mobile/lib/auth.tsx`: secure-token auth context and route state.

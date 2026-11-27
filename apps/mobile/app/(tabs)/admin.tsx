@@ -78,7 +78,7 @@ export default function AdminProductsScreen() {
   return (
     <SafeAreaView edges={['top']}><View style={styles.safe}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.eyebrow}>ADMIN CONTROL</Text><Text style={styles.title}>Product catalog</Text><Text style={styles.subtitle}>Add, update, or delete dairy products.</Text>
-      <Pressable onPress={() => router.push('/users')} style={styles.manageUsers}><Ionicons name="people-outline" size={18} color={green} /><Text style={styles.manageUsersText}>Create user account</Text><Ionicons name="arrow-forward" size={16} color={green} /></Pressable>
+      <Pressable onPress={() => router.push('/users')} style={styles.manageUsers}><Ionicons name="people-outline" size={18} color={green} /><Text style={styles.manageUsersText}>Manage user accounts</Text><Ionicons name="arrow-forward" size={16} color={green} /></Pressable>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <View style={styles.form}>
         <Text style={styles.sectionTitle}>{editing ? 'Update product' : 'Add product'}</Text>

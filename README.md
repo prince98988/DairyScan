@@ -39,7 +39,7 @@ Vercel detects the Express app automatically. The local `apps/api/.env` file is 
 
 ## Admin: create accounts and catalog products
 
-There is no public sign-up. Admins can create accounts from the Admin tab, choosing `admin` or `shopkeeper` and setting the password. Passwords are hashed with bcrypt and never returned. Shopkeepers can scan products and update stock, but cannot manage catalog entries or accounts. Existing server-side provisioning via `ADMIN_API_KEY` remains available.
+There is no public sign-up. Admins can create accounts from the Admin tab, choosing `admin` or `shopkeeper` and setting the password. Shopkeeper accounts require a shopkeeper name and shop location. Passwords are hashed with bcrypt and never returned. Admins can view, edit, reset passwords for, and delete accounts. Deleting an account permanently removes its stock quantities and scan history; the current or last admin account cannot be deleted or demoted. Shopkeepers can scan products and update stock, but cannot manage catalog entries or accounts. Existing server-side provisioning via `ADMIN_API_KEY` remains available.
 
 Example request (replace the values; do not commit real credentials):
 
@@ -48,7 +48,7 @@ POST /admin/users
 x-admin-api-key: <ADMIN_API_KEY>
 Content-Type: application/json
 
-{ "username": "sam", "password": "a-unique-password-at-least-10-chars", "role": "shopkeeper" }
+{ "username": "sam", "password": "a-unique-password-at-least-10-chars", "role": "shopkeeper", "shopkeeperName": "Sam Patel", "shopLocation": "Pune" }
 ```
 
 New accounts receive a zero-quantity stock row for every catalog product. Adding a product creates a zero-quantity row for each existing account. To add a barcode that is not in the catalog, an admin can call `POST /admin/products` with the same admin header and product fields: `barcode`, `name`, `unitPrice` (INR), and optional `brand`, `category`, `description`, `shelfLifeDays`. Users can only add barcodes already in the catalog. Keep the admin key on the server/admin workstation; never put it in the Expo app.
@@ -74,12 +74,15 @@ You can also use `npm run android`, `npm run ios`, or `npm run web`. Building an
 - Username/password login; no public registration
 - Per-user stock with quantity adjustment and isolation enforced by the API's authenticated user ID
 - Admin-created accounts with `admin` or `shopkeeper` roles; all passwords are set by an admin
+- Admin account list with editing, optional password reset, and confirmed deletion
+- Shopkeeper profiles include a name and shop location
 - A user/product stock row initialized to zero for every catalog product
 - Manual barcode entry with quantity input to add stock
 - Camera scanning stages products and requested quantities in a bill; stock is checked and deducted only when the bill is generated
 - Shopkeepers can set or override a per-item INR price while preparing a bill; overrides do not change catalog prices
 - INR item subtotals and bill total
-- PDF bill generation and sharing on Android/iOS; browser print-to-PDF on web
+- A formatted bill screen after checkout, without barcodes, with print / save-as-PDF on all platforms and PDF sharing on Android/iOS
+- Sales analytics for revenue, bills, units sold, best-selling products, stock on hand, and low stock; admins see all accounts while shopkeepers see only their own
 - Recent scan history associated with the authenticated account
 - Password hashes stored with bcrypt and 12-hour signed API tokens stored in the device secure store
 - Camera permission handling and helpful API-unavailable states
@@ -91,16 +94,22 @@ The sample shelf-life value is general product guidance, not an expiration-date 
 - `POST /auth/login` — exchange `{ "username": "...", "password": "..." }` for a bearer token
 - `POST /admin/users` — create a user; protected by `x-admin-api-key`
 - `POST /admin/accounts` — create a user with an `admin` or `shopkeeper` role; protected by an admin bearer account
-- `POST /admin/products` — add a product to the barcode catalog; protected by `x-admin-api-key`
+- `GET /admin/accounts` — list users; protected by an admin bearer account
+- `PUT /admin/accounts/:id` — update account details and optionally reset its password; protected by an admin bearer account
+- `DELETE /admin/accounts/:id` — permanently delete an account and its stock/history; protected by an admin bearer account
+- `POST /admin/products` — add a product to the barcode catalog; protected by an admin bearer account
 - `PUT /admin/products/:barcode` — update product details and INR unit price; protected by an admin bearer account
 - `GET /products?q=<search>` and `GET /products/:barcode` — authenticated catalog lookups
 - `GET /inventory` — list the signed-in user's product quantities
+- `GET /analytics?period=today|7d|30d|all` — sales and inventory analytics; admins see all accounts and shopkeepers see only their own
 - `POST /inventory/:barcode/add` — add quantity (defaults to 1) and record a scan
 - `PUT /inventory/:barcode` — set quantity; setting it to `0` keeps a zero-quantity stock row
 - `POST /checkout` — atomically verify prices and available stock, deduct bill quantities, and return the bill data used to create the PDF; optional per-item `unitPrice` overrides apply to that bill only
 - `GET /scans` — list scan history for the signed-in user
 
 All user inventory and history routes derive the account ID from the verified bearer token; clients cannot choose another user's ID. Admin endpoints should only be called from a trusted server/admin tool. Use HTTPS in deployment and rotate leaked credentials or signing keys.
+
+Sales analytics includes checkouts recorded after the sales tables are installed. Earlier scan history did not retain bill quantities or prices and cannot be used to reconstruct past sales.
 
 ## Type-check
 
