@@ -14,6 +14,8 @@ const rows = await sql`
     to_regclass('public.users') AS users_table,
     to_regclass('public.products') AS products_table,
     to_regclass('public.product_counts') AS counts_table,
+    to_regclass('public.sales') AS sales_table,
+    to_regclass('public.sale_items') AS sale_items_table,
     (SELECT count(*) FROM products) AS product_count
 `;
 
