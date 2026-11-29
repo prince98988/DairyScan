@@ -32,6 +32,7 @@ function AuthNavigator() {
       <Stack.Screen name="login" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="scanner" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="add-item" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
       <Stack.Screen name="bill" />
       <Stack.Screen name="product/[barcode]" />
     </Stack>

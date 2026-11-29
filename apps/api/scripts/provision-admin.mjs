@@ -19,21 +19,11 @@ if (password.length < 10 || password.length > 200) throw new Error('Password mus
 const sql = neon(process.env.DATABASE_URL);
 const passwordHash = await bcrypt.hash(password, 12);
 const rows = await sql`
-  WITH account AS (
-    INSERT INTO users (username, password_hash, is_admin, role)
-    VALUES (${username}, ${passwordHash}, TRUE, 'admin')
-    ON CONFLICT (username)
-    DO UPDATE SET password_hash = EXCLUDED.password_hash, is_admin = TRUE, role = 'admin'
-    RETURNING id, username, is_admin, role
-  ),
-  initial_stock AS (
-    INSERT INTO product_counts (user_id, barcode, quantity)
-    SELECT account.id, products.barcode, 0
-    FROM account CROSS JOIN products
-    ON CONFLICT (user_id, barcode) DO NOTHING
-    RETURNING barcode
-  )
-  SELECT id, username, is_admin, role FROM account
+  INSERT INTO users (username, password_hash, is_admin, role)
+  VALUES (${username}, ${passwordHash}, TRUE, 'admin')
+  ON CONFLICT (username)
+  DO UPDATE SET password_hash = EXCLUDED.password_hash, is_admin = TRUE, role = 'admin'
+  RETURNING id, username, is_admin, role
 `;
 
 console.log(`Provisioned admin account ${rows[0].username} with ID ${rows[0].id}.`);

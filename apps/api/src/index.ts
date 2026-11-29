@@ -32,6 +32,7 @@ type UserRole = 'admin' | 'shopkeeper';
 
 function mapProduct(row: Record<string, unknown>) {
   return {
+    productId: String(row.product_id),
     barcode: String(row.barcode),
     name: String(row.name),
     brand: String(row.brand ?? ''),
@@ -71,20 +72,10 @@ function isValidAccountId(value: unknown): value is string {
 async function createUserAccount(username: string, passwordHash: string, role: UserRole, shopkeeperName = '', shopLocation = '') {
   const isAdmin = role === 'admin';
   return sql`
-    WITH new_user AS (
-      INSERT INTO users (username, password_hash, is_admin, role, shopkeeper_name, shop_location)
-      VALUES (${username}, ${passwordHash}, ${isAdmin}, ${role}, ${shopkeeperName}, ${shopLocation})
-      ON CONFLICT (username) DO NOTHING
-      RETURNING id, username, role, shopkeeper_name, shop_location, created_at
-    ),
-    initial_stock AS (
-      INSERT INTO product_counts (user_id, barcode, quantity)
-      SELECT new_user.id, products.barcode, 0
-      FROM new_user CROSS JOIN products
-      ON CONFLICT (user_id, barcode) DO NOTHING
-      RETURNING barcode
-    )
-    SELECT id, username, role, shopkeeper_name, shop_location, created_at FROM new_user
+    INSERT INTO users (username, password_hash, is_admin, role, shopkeeper_name, shop_location)
+    VALUES (${username}, ${passwordHash}, ${isAdmin}, ${role}, ${shopkeeperName}, ${shopLocation})
+    ON CONFLICT (username) DO NOTHING
+    RETURNING id, username, role, shopkeeper_name, shop_location, created_at
   `;
 }
 
@@ -99,6 +90,22 @@ function requireAuth(request: Request, response: Response, next: NextFunction) {
   } catch {
     response.status(401).json({ error: 'Please sign in to continue.' });
   }
+}
+
+function requireShopkeeperAccount(request: Request, response: Response, next: NextFunction) {
+  if (!request.userId) {
+    response.status(401).json({ error: 'Please sign in to continue.' });
+    return;
+  }
+  sql`SELECT role FROM users WHERE id = ${request.userId}`
+    .then((rows) => {
+      if (rows[0]?.role !== 'shopkeeper') {
+        response.status(403).json({ error: 'Only shopkeepers can add products.' });
+        return;
+      }
+      next();
+    })
+    .catch(next);
 }
 
 function requireAdmin(request: Request, response: Response, next: NextFunction) {
@@ -340,68 +347,46 @@ app.delete('/admin/accounts/:id', authenticated, adminAccount, async (request, r
   }
 });
 
-app.post('/admin/products', authenticated, adminAccount, async (request, response, next) => {
+app.post('/products', authenticated, requireShopkeeperAccount, async (request, response, next) => {
   try {
-    const { barcode, name, brand = '', category = 'Dairy', description = '', shelfLifeDays = null, unitPrice } = request.body as Record<string, unknown>;
-    if (typeof barcode !== 'string' || barcode.length < 4 || barcode.length > 64 || typeof name !== 'string' || !name.trim() || name.length > 160 || typeof brand !== 'string' || typeof category !== 'string' || typeof description !== 'string' || (shelfLifeDays !== null && (!Number.isInteger(shelfLifeDays) || Number(shelfLifeDays) < 1)) || !isValidUnitPrice(unitPrice)) {
+    const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+    const { barcode, name, brand = '', category = 'Dairy', description = '', shelfLifeDays = null, unitPrice, quantity = 1 } = body;
+    if (typeof barcode !== 'string' || barcode.trim().length < 4 || barcode.trim().length > 64
+      || typeof name !== 'string' || !name.trim() || name.length > 160
+      || typeof brand !== 'string' || brand.length > 120
+      || typeof category !== 'string' || !category.trim() || category.length > 80
+      || typeof description !== 'string' || description.length > 500
+      || (shelfLifeDays !== null && (!Number.isInteger(shelfLifeDays) || Number(shelfLifeDays) < 1))
+      || !Number.isInteger(quantity) || Number(quantity) < 1 || Number(quantity) > 100000
+      || !isValidUnitPrice(unitPrice)) {
       response.status(400).json({ error: 'Valid product details are required.' });
       return;
     }
     const rows = await sql`
       WITH new_product AS (
-        INSERT INTO products (barcode, name, brand, category, description, shelf_life_days, unit_price)
-        VALUES (${barcode.trim()}, ${name.trim()}, ${brand.trim()}, ${category.trim()}, ${description.trim()}, ${shelfLifeDays}, ${unitPrice})
-        ON CONFLICT (barcode) DO NOTHING
-        RETURNING barcode, name, brand, category, description, shelf_life_days, unit_price
-      ),
-      initial_stock AS (
-        INSERT INTO product_counts (user_id, barcode, quantity)
-        SELECT users.id, new_product.barcode, 0
-        FROM users CROSS JOIN new_product
+        INSERT INTO products
+          (user_id, barcode, name, brand, category, description, shelf_life_days, unit_price, quantity)
+        VALUES
+          (${request.userId}, ${barcode.trim()}, ${name.trim()}, ${brand.trim()}, ${category.trim()}, ${description.trim()}, ${shelfLifeDays}, ${unitPrice}, ${Number(quantity)})
         ON CONFLICT (user_id, barcode) DO NOTHING
-        RETURNING user_id
+        RETURNING product_id, user_id, barcode, name, brand, category, description, shelf_life_days, unit_price, quantity
+      ),
+      logged AS (
+        INSERT INTO scans (user_id, barcode)
+        SELECT user_id, barcode FROM new_product
+        RETURNING id
       )
-      SELECT barcode, name, brand, category, description, shelf_life_days, unit_price
+      SELECT product_id, barcode, name, brand, category, description, shelf_life_days, unit_price, quantity
       FROM new_product
     `;
     if (!rows[0]) {
-      response.status(409).json({ error: 'A product with that barcode already exists.' });
+      response.status(409).json({ error: 'You already have a product with that barcode.' });
       return;
     }
-    response.status(201).json({ product: mapProduct(rows[0] as Record<string, unknown>) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.put('/admin/products/:barcode', authenticated, adminAccount, async (request, response, next) => {
-  try {
-    const barcode = request.params.barcode;
-    const { name, brand = '', category = 'Dairy', description = '', shelfLifeDays = null, unitPrice } = request.body as Record<string, unknown>;
-    if (barcode.length < 4 || barcode.length > 64 || typeof name !== 'string' || !name.trim() || name.length > 160 || typeof brand !== 'string' || typeof category !== 'string' || typeof description !== 'string' || (shelfLifeDays !== null && (!Number.isInteger(shelfLifeDays) || Number(shelfLifeDays) < 1)) || !isValidUnitPrice(unitPrice)) {
-      response.status(400).json({ error: 'Valid product details are required.' });
-      return;
-    }
-    const rows = await sql`UPDATE products SET name = ${name.trim()}, brand = ${brand.trim()}, category = ${category.trim()}, description = ${description.trim()}, shelf_life_days = ${shelfLifeDays}, unit_price = ${unitPrice} WHERE barcode = ${barcode} RETURNING barcode, name, brand, category, description, shelf_life_days, unit_price`;
-    if (!rows[0]) {
-      response.status(404).json({ error: 'Product not found.' });
-      return;
-    }
-    response.json({ product: mapProduct(rows[0] as Record<string, unknown>) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.delete('/admin/products/:barcode', authenticated, adminAccount, async (request, response, next) => {
-  try {
-    const barcode = request.params.barcode;
-    const rows = await sql`DELETE FROM products WHERE barcode = ${barcode} RETURNING barcode`;
-    if (!rows[0]) {
-      response.status(404).json({ error: 'Product not found.' });
-      return;
-    }
-    response.json({ barcode, deleted: true });
+    response.status(201).json({
+      product: mapProduct(rows[0] as Record<string, unknown>),
+      quantity: Number(rows[0].quantity),
+    });
   } catch (error) {
     next(error);
   }
@@ -411,8 +396,8 @@ app.get('/products', authenticated, async (request, response, next) => {
   try {
     const query = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : '';
     const rows = query
-      ? await sql`SELECT barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE name ILIKE ${`%${query}%`} OR brand ILIKE ${`%${query}%`} OR category ILIKE ${`%${query}%`} ORDER BY name LIMIT 50`
-      : await sql`SELECT barcode, name, brand, category, description, shelf_life_days, unit_price FROM products ORDER BY name LIMIT 50`;
+      ? await sql`SELECT product_id, barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE user_id = ${request.userId} AND (name ILIKE ${`%${query}%`} OR brand ILIKE ${`%${query}%`} OR category ILIKE ${`%${query}%`}) ORDER BY name LIMIT 50`
+      : await sql`SELECT product_id, barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE user_id = ${request.userId} ORDER BY name LIMIT 50`;
     response.json({ products: rows.map((row) => mapProduct(row as Record<string, unknown>)) });
   } catch (error) {
     next(error);
@@ -421,7 +406,7 @@ app.get('/products', authenticated, async (request, response, next) => {
 
 app.get('/products/:barcode', authenticated, async (request, response, next) => {
   try {
-    const rows = await sql`SELECT barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE barcode = ${request.params.barcode}`;
+    const rows = await sql`SELECT product_id, barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE user_id = ${request.userId} AND barcode = ${request.params.barcode}`;
     if (!rows[0]) {
       response.status(404).json({ error: 'Product not found' });
       return;
@@ -479,7 +464,7 @@ app.post('/checkout', authenticated, async (request, response, next) => {
     }));
     const barcodes = items.map((item) => item.barcode);
     const results = await sql.transaction((transaction) => [
-      transaction`SELECT barcode FROM product_counts WHERE user_id = ${request.userId} AND barcode = ANY(${barcodes}::text[]) ORDER BY barcode FOR UPDATE`,
+      transaction`SELECT barcode FROM products WHERE user_id = ${request.userId} AND barcode = ANY(${barcodes}::text[]) ORDER BY barcode FOR UPDATE`,
       transaction`
         WITH requested AS MATERIALIZED (
           SELECT barcode, quantity, unit_price
@@ -489,16 +474,15 @@ app.post('/checkout', authenticated, async (request, response, next) => {
           SELECT
             requested.barcode,
             requested.quantity AS requested_quantity,
-            products.barcode IS NOT NULL AS product_exists,
+            products.product_id IS NOT NULL AS product_exists,
             products.name,
             products.brand,
             COALESCE(requested.unit_price, products.unit_price) AS unit_price,
-            COALESCE(product_counts.quantity, 0) AS available_quantity
+            COALESCE(products.quantity, 0) AS available_quantity
           FROM requested
-          LEFT JOIN products ON products.barcode = requested.barcode
-          LEFT JOIN product_counts
-            ON product_counts.user_id = ${request.userId}
-            AND product_counts.barcode = requested.barcode
+          LEFT JOIN products
+            ON products.user_id = ${request.userId}
+            AND products.barcode = requested.barcode
         ),
         totals AS (
           SELECT
@@ -508,15 +492,15 @@ app.post('/checkout', authenticated, async (request, response, next) => {
           FROM item_status
         ),
         updated AS (
-          UPDATE product_counts
-          SET quantity = product_counts.quantity - requested.quantity, updated_at = NOW()
+          UPDATE products
+          SET quantity = products.quantity - requested.quantity, updated_at = NOW()
           FROM requested CROSS JOIN totals
-          WHERE product_counts.user_id = ${request.userId}
-            AND product_counts.barcode = requested.barcode
+          WHERE products.user_id = ${request.userId}
+            AND products.barcode = requested.barcode
             AND totals.product_count = (SELECT COUNT(*) FROM requested)
             AND totals.priced_count = (SELECT COUNT(*) FROM requested)
             AND totals.has_stock
-          RETURNING product_counts.barcode, product_counts.quantity
+          RETURNING products.barcode, products.quantity
         ),
         saved_sale AS (
           INSERT INTO sales (user_id, total)
@@ -669,11 +653,9 @@ app.get('/analytics', authenticated, async (request, response, next) => {
         SELECT
           products.barcode,
           products.name,
-          COALESCE(SUM(product_counts.quantity), 0) AS quantity
+          SUM(products.quantity) AS quantity
         FROM products
-        LEFT JOIN product_counts
-          ON product_counts.barcode = products.barcode
-          AND (${isAdmin} OR product_counts.user_id = ${request.userId})
+        WHERE (${isAdmin} OR products.user_id = ${request.userId})
         GROUP BY products.barcode, products.name
       ),
       stock_summary AS (
@@ -739,7 +721,7 @@ app.get('/analytics', authenticated, async (request, response, next) => {
 
 app.get('/inventory', authenticated, async (request, response, next) => {
   try {
-    const rows = await sql`SELECT p.barcode, p.name, p.brand, p.category, p.description, p.shelf_life_days, p.unit_price, pc.quantity, pc.updated_at FROM product_counts pc JOIN products p ON p.barcode = pc.barcode WHERE pc.user_id = ${request.userId} AND pc.quantity > 0 ORDER BY p.name`;
+    const rows = await sql`SELECT product_id, barcode, name, brand, category, description, shelf_life_days, unit_price, quantity, updated_at FROM products WHERE user_id = ${request.userId} AND quantity > 0 ORDER BY name`;
     response.json({ products: rows.map((row) => ({ ...mapProduct(row as Record<string, unknown>), quantity: Number(row.quantity), updatedAt: new Date(String(row.updated_at)).toISOString() })) });
   } catch (error) {
     next(error);
@@ -754,14 +736,13 @@ app.post('/inventory/:barcode/add', authenticated, async (request, response, nex
       response.status(400).json({ error: 'Enter a valid barcode and quantity (1–1000).' });
       return;
     }
-    const productRows = await sql`SELECT barcode, name, brand, category, description, shelf_life_days, unit_price FROM products WHERE barcode = ${barcode}`;
-    if (!productRows[0]) {
-      response.status(404).json({ error: 'Product not found. Ask your admin to add this barcode to the catalog.' });
+    const rows = await sql`UPDATE products SET quantity = quantity + ${Number(increment)}, updated_at = NOW() WHERE user_id = ${request.userId} AND barcode = ${barcode} RETURNING product_id, barcode, name, brand, category, description, shelf_life_days, unit_price, quantity`;
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Product not found in your inventory.' });
       return;
     }
-    const counts = await sql`INSERT INTO product_counts (user_id, barcode, quantity) VALUES (${request.userId}, ${barcode}, ${Number(increment)}) ON CONFLICT (user_id, barcode) DO UPDATE SET quantity = product_counts.quantity + EXCLUDED.quantity, updated_at = NOW() RETURNING quantity`;
     await sql`INSERT INTO scans (user_id, barcode) VALUES (${request.userId}, ${barcode})`;
-    response.status(200).json({ product: mapProduct(productRows[0] as Record<string, unknown>), quantity: Number(counts[0].quantity) });
+    response.status(200).json({ product: mapProduct(rows[0] as Record<string, unknown>), quantity: Number(rows[0].quantity) });
   } catch (error) {
     next(error);
   }
@@ -775,9 +756,9 @@ app.put('/inventory/:barcode', authenticated, async (request, response, next) =>
       response.status(400).json({ error: 'Enter a quantity from 0 to 100000.' });
       return;
     }
-    const rows = await sql`INSERT INTO product_counts (user_id, barcode, quantity) SELECT ${request.userId}, p.barcode, ${Number(quantity)} FROM products p WHERE p.barcode = ${barcode} ON CONFLICT (user_id, barcode) DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = NOW() RETURNING quantity`;
+    const rows = await sql`UPDATE products SET quantity = ${Number(quantity)}, updated_at = NOW() WHERE user_id = ${request.userId} AND barcode = ${barcode} RETURNING quantity`;
     if (!rows[0]) {
-      response.status(404).json({ error: 'Product not found. Ask your admin to add this barcode to the catalog.' });
+      response.status(404).json({ error: 'Product not found in your inventory.' });
       return;
     }
     response.json({ barcode, quantity: Number(rows[0].quantity) });
@@ -788,7 +769,7 @@ app.put('/inventory/:barcode', authenticated, async (request, response, next) =>
 
 app.get('/scans', authenticated, async (request, response, next) => {
   try {
-    const rows = await sql`SELECT s.id, s.barcode, s.scanned_at, p.name, p.brand, p.category, p.description, p.shelf_life_days FROM scans s LEFT JOIN products p ON p.barcode = s.barcode WHERE s.user_id = ${request.userId} ORDER BY s.scanned_at DESC LIMIT 100`;
+    const rows = await sql`SELECT s.id, s.barcode, s.scanned_at, p.product_id, p.name, p.brand, p.category, p.description, p.shelf_life_days, p.unit_price FROM scans s LEFT JOIN products p ON p.user_id = s.user_id AND p.barcode = s.barcode WHERE s.user_id = ${request.userId} ORDER BY s.scanned_at DESC LIMIT 100`;
     response.json({ scans: rows.map((row) => ({ id: Number(row.id), barcode: String(row.barcode), scannedAt: new Date(String(row.scanned_at)).toISOString(), product: row.name == null ? null : mapProduct(row as Record<string, unknown>) })) });
   } catch (error) {
     next(error);

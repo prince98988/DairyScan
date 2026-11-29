@@ -12,7 +12,7 @@ A cross-platform Expo / React Native app for tracking each user's dairy inventor
 
 1. Create a Neon database and copy its connection string.
 2. Copy `apps/api/.env.example` to `apps/api/.env`. Set `DATABASE_URL` to the Neon connection string, `JWT_SECRET` to a random secret of at least 32 characters, and `ADMIN_API_KEY` to a separate random secret of at least 24 characters. Keep all three values on the server and out of the mobile app.
-3. Run the SQL in `apps/api/database/schema.sql` in the Neon SQL editor (or run `node apps/api/scripts/apply-schema.mjs` from the repository root). It creates user accounts, products with INR unit prices, private per-user stock counts, user scan history, and three clearly fictional sample products. The script also migrates earlier installs.
+3. Run `node apps/api/scripts/apply-schema.mjs` from the repository root. It creates the users and shopkeeper-owned products tables and migrates existing stock data to its owning shopkeeper. Products are no longer globally seeded.
 4. From the repository root, install dependencies and start the API:
 
    ```sh
@@ -37,9 +37,9 @@ The backend is in `apps/api` and is ready to deploy as an Express application:
 
 Vercel detects the Express app automatically. The local `apps/api/.env` file is excluded from deployment; configure secrets in Vercel instead. Never put database credentials, JWT secrets, or the admin key in mobile environment variables.
 
-## Admin: create accounts and catalog products
+## Admin accounts and shopkeeper products
 
-There is no public sign-up. Admins can create accounts from the Admin tab, choosing `admin` or `shopkeeper` and setting the password. Shopkeeper accounts require a shopkeeper name and shop location. Passwords are hashed with bcrypt and never returned. Admins can view, edit, reset passwords for, and delete accounts. Deleting an account permanently removes its stock quantities and scan history; the current or last admin account cannot be deleted or demoted. Shopkeepers can scan products and update stock, but cannot manage catalog entries or accounts. Existing server-side provisioning via `ADMIN_API_KEY` remains available.
+There is no public sign-up. Admins can create accounts from the Admin tab, choosing `admin` or `shopkeeper` and setting the password. Shopkeeper accounts require a shopkeeper name and shop location. Passwords are hashed with bcrypt and never returned. Admins can view, edit, reset passwords for, and delete accounts. Deleting an account permanently removes its products, stock quantities, and scan history; the current or last admin account cannot be deleted or demoted. Existing server-side provisioning via `ADMIN_API_KEY` remains available.
 
 Example request (replace the values; do not commit real credentials):
 
@@ -51,7 +51,7 @@ Content-Type: application/json
 { "username": "sam", "password": "a-unique-password-at-least-10-chars", "role": "shopkeeper", "shopkeeperName": "Sam Patel", "shopLocation": "Pune" }
 ```
 
-New accounts receive a zero-quantity stock row for every catalog product. Adding a product creates a zero-quantity row for each existing account. To add a barcode that is not in the catalog, an admin can call `POST /admin/products` with the same admin header and product fields: `barcode`, `name`, `unitPrice` (INR), and optional `brand`, `category`, `description`, `shelfLifeDays`. Users can only add barcodes already in the catalog. Keep the admin key on the server/admin workstation; never put it in the Expo app.
+Shopkeepers create products in the **Add inventory** page with their barcode, name, category, brand, unit price, optional shelf life, and starting quantity. Each product belongs to the authenticated shopkeeper; the same barcode may be used independently by different shops. Shopkeepers can only view and maintain their own products. Admins manage accounts but cannot create or view shopkeeper products.
 
 ## Configure and run the mobile app
 
@@ -72,12 +72,12 @@ You can also use `npm run android`, `npm run ios`, or `npm run web`. Building an
 
 - Barcode scanning for common retail formats (EAN-8, EAN-13, UPC-A, UPC-E, and Code 128)
 - Username/password login; no public registration
-- Per-user stock with quantity adjustment and isolation enforced by the API's authenticated user ID
+- Shopkeeper-owned products and stock, isolated by the API's authenticated user ID
 - Admin-created accounts with `admin` or `shopkeeper` roles; all passwords are set by an admin
 - Admin account list with editing, optional password reset, and confirmed deletion
 - Shopkeeper profiles include a name and shop location
-- A user/product stock row initialized to zero for every catalog product
-- Manual barcode entry with quantity input to add stock
+- Shopkeepers can create products using a camera-scanned or manually entered barcode
+- Quantity adjustment for products owned by the signed-in shopkeeper
 - Camera scanning stages products and requested quantities in a bill; stock is checked and deducted only when the bill is generated
 - Shopkeepers can set or override a per-item INR price while preparing a bill; overrides do not change catalog prices
 - INR item subtotals and bill total
@@ -87,7 +87,7 @@ You can also use `npm run android`, `npm run ios`, or `npm run web`. Building an
 - Password hashes stored with bcrypt and 12-hour signed API tokens stored in the device secure store
 - Camera permission handling and helpful API-unavailable states
 
-The sample shelf-life value is general product guidance, not an expiration-date detector or food-safety assessment. Replace the sample catalog with product information you have verified.
+Shelf-life guidance is not an expiration-date detector or food-safety assessment; product information is entered by each shopkeeper.
 
 ## API routes
 
@@ -97,13 +97,12 @@ The sample shelf-life value is general product guidance, not an expiration-date 
 - `GET /admin/accounts` — list users; protected by an admin bearer account
 - `PUT /admin/accounts/:id` — update account details and optionally reset its password; protected by an admin bearer account
 - `DELETE /admin/accounts/:id` — permanently delete an account and its stock/history; protected by an admin bearer account
-- `POST /admin/products` — add a product to the barcode catalog; protected by an admin bearer account
-- `PUT /admin/products/:barcode` — update product details and INR unit price; protected by an admin bearer account
-- `GET /products?q=<search>` and `GET /products/:barcode` — authenticated catalog lookups
+- `POST /products` — create a product owned by the authenticated shopkeeper
+- `GET /products?q=<search>` and `GET /products/:barcode` — look up only the signed-in shopkeeper's products
 - `GET /inventory` — list the signed-in user's product quantities
 - `GET /analytics?period=today|7d|30d|all` — sales and inventory analytics; admins see all accounts and shopkeepers see only their own
 - `POST /inventory/:barcode/add` — add quantity (defaults to 1) and record a scan
-- `PUT /inventory/:barcode` — set quantity; setting it to `0` keeps a zero-quantity stock row
+- `PUT /inventory/:barcode` — set quantity; setting it to `0` keeps the owner's product but hides it from the inventory list
 - `POST /checkout` — atomically verify prices and available stock, deduct bill quantities, and return the bill data used to create the PDF; optional per-item `unitPrice` overrides apply to that bill only
 - `GET /scans` — list scan history for the signed-in user
 

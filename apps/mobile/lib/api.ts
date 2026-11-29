@@ -28,6 +28,7 @@ async function deleteStoredValue(key: string) {
 }
 
 export type Product = {
+  productId: string;
   barcode: string;
   name: string;
   brand: string;
@@ -36,6 +37,7 @@ export type Product = {
   shelfLifeDays: number | null;
   unitPrice: number | null;
 };
+export type NewProduct = Pick<Product, 'barcode' | 'name' | 'brand' | 'category' | 'description' | 'shelfLifeDays' | 'unitPrice'> & { quantity: number };
 
 export type InventoryItem = Product & { quantity: number; updatedAt: string };
 export type ScanRecord = { id: number; barcode: string; scannedAt: string; product: Product | null };
@@ -191,22 +193,9 @@ export function deleteAccount(id: string) {
   });
 }
 
-export function createProduct(product: Omit<Product, 'barcode'> & { barcode: string }) {
-  return request<{ product: Product }>('/admin/products', {
+export function createProduct(product: NewProduct) {
+  return request<{ product: Product; quantity: number }>('/products', {
     method: 'POST',
     body: JSON.stringify(product),
-  });
-}
-
-export function updateProduct(barcode: string, product: Omit<Product, 'barcode'>) {
-  return request<{ product: Product }>(`/admin/products/${encodeURIComponent(barcode)}`, {
-    method: 'PUT',
-    body: JSON.stringify(product),
-  });
-}
-
-export function deleteProduct(barcode: string) {
-  return request<{ barcode: string; deleted: boolean }>(`/admin/products/${encodeURIComponent(barcode)}`, {
-    method: 'DELETE',
   });
 }

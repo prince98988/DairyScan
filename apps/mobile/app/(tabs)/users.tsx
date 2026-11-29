@@ -89,7 +89,7 @@ export default function UserManagementScreen() {
         setSuccess(`${normalizedUsername} was updated.`);
       } else {
         await createAccount({ ...accountDetails, password });
-        setSuccess(`${normalizedUsername} was created. Stock starts at 0 for every catalog product.`);
+        setSuccess(`${normalizedUsername} was created. They can add their own shop products.`);
       }
       clearForm();
       await refreshAccounts();
@@ -147,7 +147,7 @@ export default function UserManagementScreen() {
     <SafeAreaView edges={['top']} style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
-          <Pressable accessibilityLabel="Back to product catalog" onPress={() => router.back()} style={styles.back}><Ionicons name="arrow-back" size={20} color={green} /></Pressable>
+          <Pressable accessibilityLabel="Back to administration" onPress={() => router.back()} style={styles.back}><Ionicons name="arrow-back" size={20} color={green} /></Pressable>
           <View style={styles.headerCopy}><Text style={styles.eyebrow}>ADMIN CONTROL</Text><Text style={styles.title}>User accounts</Text></View>
         </View>
         <Text style={styles.subtitle}>Create and manage admin and shopkeeper access. Shopkeepers can scan products and update stock only.</Text>
