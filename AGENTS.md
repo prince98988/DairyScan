@@ -29,8 +29,8 @@ DairyScan is a cross-platform Expo / React Native TypeScript mobile app for Andr
 
 ### Authentication and administration
 
-- No public sign-up.
-- Admin creates accounts in the Admin tab or through protected admin endpoints; there is no public sign-up.
+- No public self-service account creation; the login screen's Sign up link only displays contact information for 9265533619.
+- Admin creates accounts in the Admin tab or through protected admin endpoints.
 - Accounts have either the `admin` or `shopkeeper` role. Admins set passwords, which are hashed with bcrypt before storage.
 - Shopkeeper accounts store a shopkeeper name and shop location; admins can list, edit, reset passwords, and delete accounts.
 - Account deletion also removes that user's inventory and scan history; the active and last admin accounts cannot be deleted or demoted.
@@ -59,6 +59,13 @@ DairyScan is a cross-platform Expo / React Native TypeScript mobile app for Andr
 - Product quantity is stored on the owner-scoped product row. A zero-quantity product remains saved and is hidden from the inventory list.
 - Inventory and barcode search are local UI filtering over the user's inventory.
 - Sign-out deletes the secure token.
+
+### Inventory display and troubleshooting
+
+- The Inventory screen shows the user's product list and its empty state before the bill builder; the bill builder remains on the same scrollable screen.
+- An empty list is expected when the shopkeeper has no product rows. The legacy-data migration only assigns products with positive shopkeeper stock or scan history; it does not seed a shared catalog.
+- A failed authenticated `GET /inventory` is a server/request error, not proof that stock is empty. Use the screen's retry action, then verify the authenticated route against the database used by the deployed API. A healthy `/health` response or an unauthenticated `401` does not verify the inventory database query.
+- Mobile source changes do not update an already installed APK; rebuild and reinstall the APK to deliver UI changes.
 
 ### Shopkeeper products
 
@@ -137,6 +144,7 @@ The authenticated user ID must come from verified JWT `sub`, never from a reques
 
 - `apps/mobile/app/_layout.tsx`: auth provider and signed-in route guard.
 - `apps/mobile/app/login.tsx`: username/password login.
+- `apps/mobile/app/signup.tsx`: contact-only account access information; does not create accounts.
 - `apps/mobile/app/(tabs)/index.tsx`: shopkeeper-owned inventory, inline bill checkout, quantity controls, and inventory search.
 - `apps/mobile/app/(tabs)/history.tsx`: authenticated scan history.
 - `apps/mobile/app/(tabs)/analytics.tsx`: role-scoped sales and inventory analytics.

@@ -15,7 +15,8 @@
           "cameraPermission": "Allow DairyScan to use your camera to scan product barcodes.",
           "barcodeScannerEnabled": true
         }
-      ]
+      ],
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true

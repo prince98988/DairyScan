@@ -39,7 +39,7 @@ Vercel detects the Express app automatically. The local `apps/api/.env` file is 
 
 ## Admin accounts and shopkeeper products
 
-There is no public sign-up. Admins can create accounts from the Admin tab, choosing `admin` or `shopkeeper` and setting the password. Shopkeeper accounts require a shopkeeper name and shop location. Passwords are hashed with bcrypt and never returned. Admins can view, edit, reset passwords for, and delete accounts. Deleting an account permanently removes its products, stock quantities, and scan history; the current or last admin account cannot be deleted or demoted. Existing server-side provisioning via `ADMIN_API_KEY` remains available.
+There is no public self-service account creation. The login screen's **Sign up** button opens a contact-only page showing `Contact 9265533619`; it does not collect input or create an account. Admins can create accounts from the Admin tab, choosing `admin` or `shopkeeper` and setting the password. Shopkeeper accounts require a shopkeeper name and shop location. Passwords are hashed with bcrypt and never returned. Admins can view, edit, reset passwords for, and delete accounts. Deleting an account permanently removes its products, stock quantities, and scan history; the current or last admin account cannot be deleted or demoted. Existing server-side provisioning via `ADMIN_API_KEY` remains available.
 
 Example request (replace the values; do not commit real credentials):
 

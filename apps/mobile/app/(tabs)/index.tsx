@@ -48,8 +48,7 @@ export default function InventoryScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top']}>
-      <View style={styles.safe}>
+    <SafeAreaView edges={['top']} style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View style={styles.brandMark}><Ionicons name="leaf" size={19} color="#FFF" /></View>
@@ -65,9 +64,8 @@ export default function InventoryScreen() {
           <Text style={styles.addInventoryText}>Add inventory</Text>
           <Ionicons name="arrow-forward" size={17} color={green} />
         </Pressable>
-        <BuildBillScreen embedded />
 
-        {error ? <View style={styles.notice}><Ionicons name="alert-circle-outline" size={20} color="#9B7443" /><Text style={styles.noticeText}>{error}</Text></View> : null}
+        {error ? <View style={styles.notice}><Ionicons name="alert-circle-outline" size={20} color="#9B7443" /><Text style={styles.noticeText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void refresh()}><Text style={styles.retryText}>Try again</Text></Pressable></View> : null}
 
         <View style={styles.sectionHeading}>
           <View><Text style={styles.sectionTitle}>My products</Text><Text style={styles.sectionHint}>{products.length} product types in your stock</Text></View>
@@ -79,7 +77,7 @@ export default function InventoryScreen() {
           {query.length > 0 && <Pressable onPress={() => setQuery('')}><Ionicons name="close-circle" size={18} color="#9AA19A" /></Pressable>}
         </View>
 
-        {loading ? <ActivityIndicator style={styles.loader} color={green} /> : filteredProducts.length === 0 ? (
+        {loading ? <ActivityIndicator style={styles.loader} color={green} /> : error && products.length === 0 ? null : filteredProducts.length === 0 ? (
           <View style={styles.empty}><View style={styles.emptyIcon}><Ionicons name="basket-outline" size={24} color={green} /></View><Text style={styles.emptyTitle}>{query ? 'No matching products' : 'Your inventory is empty'}</Text><Text style={styles.emptyText}>{query ? 'Try another name or barcode.' : 'Tap Add inventory to scan or enter a product barcode.'}</Text></View>
         ) : (
           <View style={styles.productList}>{filteredProducts.map((product) => (
@@ -91,8 +89,8 @@ export default function InventoryScreen() {
           ))}</View>
         )}
         <View style={styles.footer}><Ionicons name="lock-closed-outline" size={15} color="#8A9B82" /><Text style={styles.footerText}>Your inventory belongs to your account.</Text></View>
+        <BuildBillScreen embedded />
       </ScrollView>
-      </View>
     </SafeAreaView>
   );
 }
@@ -103,6 +101,6 @@ const styles = StyleSheet.create({
   brand: { fontSize: 18, fontWeight: '800', letterSpacing: -0.5, color: '#27362B' }, brandAccent: { color: green }, profileButton: { marginLeft: 'auto', width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E9EEE5' },
   sectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 26, marginBottom: 12 }, sectionTitle: { fontSize: 18, color: '#29382E', fontWeight: '700' }, sectionHint: { marginTop: 4, color: '#858D86', fontSize: 12 }, searchBox: { height: 51, borderRadius: 15, borderWidth: 1, borderColor: '#E6E8E0', backgroundColor: '#FFF', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 }, searchInput: { flex: 1, marginLeft: 9, color: '#27362B', fontSize: 14 },
   addInventoryAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, borderRadius: 14, borderWidth: 1, borderColor: '#DDE4D9', backgroundColor: '#FFF', marginBottom: 18 }, addInventoryText: { color: green, fontSize: 14, fontWeight: '700' },
-  loader: { marginTop: 34 }, notice: { flexDirection: 'row', gap: 10, marginTop: 16, backgroundColor: '#F2EDE2', borderRadius: 15, padding: 13 }, noticeText: { flex: 1, color: '#756747', fontSize: 12, lineHeight: 18 }, empty: { alignItems: 'center', paddingVertical: 28, paddingHorizontal: 20 }, emptyIcon: { width: 46, height: 46, borderRadius: 16, backgroundColor: '#E8EEE4', alignItems: 'center', justifyContent: 'center' }, emptyTitle: { marginTop: 11, fontSize: 14, fontWeight: '700', color: '#34463A' }, emptyText: { marginTop: 5, color: '#858E85', textAlign: 'center', fontSize: 12, lineHeight: 18 },
+  loader: { marginTop: 34 }, notice: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 16, backgroundColor: '#F2EDE2', borderRadius: 15, padding: 13 }, noticeText: { flex: 1, color: '#756747', fontSize: 12, lineHeight: 18 }, retryText: { color: green, fontSize: 12, fontWeight: '700' }, empty: { alignItems: 'center', paddingVertical: 28, paddingHorizontal: 20 }, emptyIcon: { width: 46, height: 46, borderRadius: 16, backgroundColor: '#E8EEE4', alignItems: 'center', justifyContent: 'center' }, emptyTitle: { marginTop: 11, fontSize: 14, fontWeight: '700', color: '#34463A' }, emptyText: { marginTop: 5, color: '#858E85', textAlign: 'center', fontSize: 12, lineHeight: 18 },
   productList: { marginTop: 10 }, productRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E9EAE4' }, productThumb: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#E7EEE3', alignItems: 'center', justifyContent: 'center' }, productInfo: { flex: 1, marginLeft: 12 }, productName: { color: '#2B3B30', fontSize: 14, fontWeight: '700' }, productBrand: { color: '#858E85', fontSize: 11, marginTop: 4 }, barcodeText: { color: '#A0A79F', fontSize: 9, marginTop: 4, letterSpacing: 0.4 }, quantityControl: { flexDirection: 'row', alignItems: 'center', gap: 7 }, quantityButton: { width: 30, height: 30, borderRadius: 10, backgroundColor: '#E8EEE4', alignItems: 'center', justifyContent: 'center' }, quantity: { minWidth: 20, color: '#304235', fontSize: 14, textAlign: 'center', fontWeight: '800' }, footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 22 }, footerText: { color: '#98A097', fontSize: 10 }, logoutButton: { marginLeft: 8 },
 });
