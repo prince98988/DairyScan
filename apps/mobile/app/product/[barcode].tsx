@@ -19,8 +19,7 @@ export default function ProductScreen() {
   }, [barcode]);
 
   return (
-    <SafeAreaView edges={['top']}>
-      <View style={styles.safe}>
+    <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}><Pressable style={styles.back} onPress={() => router.back()}><Ionicons name="arrow-back" size={21} color="#34483A" /></Pressable><Text style={styles.headerTitle}>Product details</Text><View style={styles.back} /></View>
       {loading ? <ActivityIndicator style={styles.loader} color={green} /> : product ? (
         <ScrollView contentContainerStyle={styles.content}>
@@ -33,7 +32,6 @@ export default function ProductScreen() {
       ) : (
         <View style={styles.notFound}><View style={styles.notFoundIcon}><Ionicons name="search-outline" size={27} color={green} /></View><Text style={styles.notFoundTitle}>Product not found</Text><Text style={styles.notFoundText}>{error || `Barcode ${barcode} isn’t in the catalog yet.`}</Text><Pressable style={styles.homeButton} onPress={() => router.replace('/')}><Text style={styles.homeButtonText}>Back to discover</Text></Pressable></View>
       )}
-      </View>
     </SafeAreaView>
   );
 }

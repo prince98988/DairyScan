@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getScanHistory, ScanRecord } from '@/lib/api';
 
@@ -28,15 +28,14 @@ export default function HistoryScreen() {
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
 
   return (
-    <SafeAreaView edges={['top']}>
-      <View style={styles.safe}>
+    <SafeAreaView edges={['top']} style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.topline}><View><Text style={styles.eyebrow}>YOUR DAIRY JOURNAL</Text><Text style={styles.title}>My scans</Text></View><View style={styles.count}><Text style={styles.countText}>{scans.length}</Text></View></View>
         <Text style={styles.subtitle}>Recently scanned products, all in one place.</Text>
         {loading ? <ActivityIndicator style={styles.loader} color={green} /> : error ? (
           <View style={styles.empty}><Ionicons name="cloud-offline-outline" size={27} color="#9B7443" /><Text style={styles.emptyTitle}>Couldn’t load your scans</Text><Text style={styles.emptyText}>{error}</Text><Pressable onPress={() => void refresh()} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>
         ) : scans.length === 0 ? (
-          <View style={styles.empty}><View style={styles.emptyIcon}><Ionicons name="scan-outline" size={25} color={green} /></View><Text style={styles.emptyTitle}>Your story starts here</Text><Text style={styles.emptyText}>Scan a dairy barcode and it’ll show up here for next time.</Text><Pressable onPress={() => router.push('/scanner')} style={styles.scanButton}><Ionicons name="scan-outline" size={17} color="#FFF" /><Text style={styles.scanButtonText}>Scan a product</Text></Pressable></View>
+          <View style={styles.empty}><View style={styles.emptyIcon}><Ionicons name="scan-outline" size={25} color={green} /></View><Text style={styles.emptyTitle}>Your story starts here</Text><Text style={styles.emptyText}>Scan a dairy barcode and it’ll show up here for next time.</Text><Pressable onPress={() => router.push('/billing' as Href)} style={styles.scanButton}><Ionicons name="scan-outline" size={17} color="#FFF" /><Text style={styles.scanButtonText}>Scan a product</Text></Pressable></View>
         ) : (
           <View style={styles.list}>{scans.map((scan) => (
             <Pressable key={scan.id} style={styles.row} onPress={() => router.push(`/product/${scan.barcode}`)}>
@@ -47,7 +46,6 @@ export default function HistoryScreen() {
           ))}</View>
         )}
       </ScrollView>
-      </View>
     </SafeAreaView>
   );
 }

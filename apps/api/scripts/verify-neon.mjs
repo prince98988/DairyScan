@@ -13,6 +13,7 @@ const rows = await sql`
   SELECT
     to_regclass('public.users') AS users_table,
     to_regclass('public.products') AS products_table,
+    to_regclass('public.barcode_catalog') AS barcode_catalog_table,
     to_regclass('public.sales') AS sales_table,
     to_regclass('public.sale_items') AS sale_items_table,
     EXISTS (
@@ -32,7 +33,7 @@ const rows = await sql`
 
 const result = rows[0];
 if (!result.users_table || !result.products_table || !result.sales_table || !result.sale_items_table
-  || !result.has_product_id || !result.has_user_id || !result.has_quantity) {
+  || !result.barcode_catalog_table || !result.has_product_id || !result.has_user_id || !result.has_quantity) {
   throw new Error('Required DairyScan tables or shopkeeper-owned product columns are missing. Apply the schema first.');
 }
 

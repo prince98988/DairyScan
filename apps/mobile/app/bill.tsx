@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getCurrentBill } from '@/lib/current-bill';
 import type { Bill } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 const green = '#245B45';
 
@@ -25,7 +26,7 @@ function escapeHtml(value: string) {
   })[character] ?? character);
 }
 
-function createBillHtml(bill: Bill) {
+function createBillHtml(bill: Bill, shopkeeperName: string, shopLocation: string) {
   const rows = bill.items.map((item) => `
     <tr>
       <td><strong>${escapeHtml(item.name)}</strong></td>
@@ -42,6 +43,8 @@ function createBillHtml(bill: Bill) {
       * { box-sizing: border-box; }
       body { font-family: Arial, sans-serif; color: #26372c; margin: 0; }
       .brand { color: #245b45; font-size: 13px; font-weight: bold; letter-spacing: 1.5px; text-transform: uppercase; }
+      .shop-name { color: #26372c; font-size: 13px; font-weight: bold; margin-top: 16px; }
+      .shop-address { color: #788078; font-size: 11px; line-height: 1.45; margin-top: 3px; }
       h1 { margin: 8px 0 4px; font-size: 28px; }
       .date { color: #788078; font-size: 12px; margin-bottom: 26px; }
       table { width: 100%; border-collapse: collapse; }
@@ -57,6 +60,8 @@ function createBillHtml(bill: Bill) {
     </style></head>
     <body>
       <div class="brand">DairyScan</div>
+      ${shopkeeperName ? `<div class="shop-name">${escapeHtml(shopkeeperName)}</div>` : ''}
+      ${shopLocation ? `<div class="shop-address">${escapeHtml(shopLocation)}</div>` : ''}
       <h1>Bill / Receipt</h1>
       <div class="date">Generated ${escapeHtml(new Date(bill.generatedAt).toLocaleString('en-IN'))}</div>
       <table>
@@ -70,6 +75,7 @@ function createBillHtml(bill: Bill) {
 
 export default function BillScreen() {
   const [bill] = useState(getCurrentBill);
+  const { user } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -99,7 +105,7 @@ export default function BillScreen() {
       if (Platform.OS === 'web') {
         window.print();
       } else {
-        await Print.printAsync({ html: createBillHtml(bill) });
+        await Print.printAsync({ html: createBillHtml(bill, user?.shopkeeperName ?? '', user?.shopLocation ?? '') });
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not open the print dialog.');
@@ -114,7 +120,7 @@ export default function BillScreen() {
     setError('');
     setStatus('');
     try {
-      const file = await Print.printToFileAsync({ html: createBillHtml(bill) });
+      const file = await Print.printToFileAsync({ html: createBillHtml(bill, user?.shopkeeperName ?? '', user?.shopLocation ?? '') });
       if (!await Sharing.isAvailableAsync()) {
         throw new Error(`PDF created at ${file.uri}, but sharing is not available on this device.`);
       }
@@ -171,6 +177,8 @@ export default function BillScreen() {
               <Text style={styles.brandSub}>PURCHASE RECEIPT</Text>
             </View>
           </View>
+          {user?.shopkeeperName ? <Text style={styles.shopName}>{user.shopkeeperName}</Text> : null}
+          {user?.shopLocation ? <Text style={styles.shopAddress}>{user.shopLocation}</Text> : null}
           <Text style={styles.receiptTitle}>Bill / Receipt</Text>
           <Text style={styles.generatedAt}>Generated {new Date(bill.generatedAt).toLocaleString('en-IN')}</Text>
 
@@ -227,6 +235,8 @@ const styles = StyleSheet.create({
   brandIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: green },
   brandName: { color: green, fontSize: 15, fontWeight: '800', letterSpacing: 1 },
   brandSub: { color: '#859087', fontSize: 9, fontWeight: '700', letterSpacing: 1.2, marginTop: 3 },
+  shopName: { color: '#29382E', fontSize: 13, fontWeight: '700', marginTop: 16 },
+  shopAddress: { color: '#788078', fontSize: 11, lineHeight: 16, marginTop: 3 },
   receiptTitle: { color: '#26372C', fontSize: 22, fontWeight: '800', marginTop: 20 },
   generatedAt: { color: '#788078', fontSize: 11, marginTop: 5, marginBottom: 20 },
   tableHeader: { flexDirection: 'row', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#DDE3D9', backgroundColor: '#F8F9F5' },

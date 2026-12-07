@@ -2,9 +2,11 @@ import 'dotenv/config';
 import { timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import cors from 'cors';
+import ExcelJS from 'exceljs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
+import multer from 'multer';
 import { neon } from '@neondatabase/serverless';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -28,6 +30,10 @@ app.use(cors({ origin: allowedOrigins?.length ? allowedOrigins : true }));
 app.use(express.json({ limit: '16kb' }));
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false });
+const barcodeWorkbookUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024, files: 1 },
+});
 type UserRole = 'admin' | 'shopkeeper';
 
 function mapProduct(row: Record<string, unknown>) {
@@ -138,6 +144,110 @@ const authenticated = requireAuth;
 const adminOnly = requireAdmin;
 const adminAccount = requireAdminAccount;
 
+app.get('/catalog/barcodes', authenticated, async (_request, response, next) => {
+  try {
+    const rows = await sql`SELECT barcode, name FROM barcode_catalog ORDER BY name, barcode`;
+    response.json({ entries: rows.map((row) => ({ barcode: String(row.barcode), name: String(row.name) })) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/admin/barcodes', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+    const barcode = typeof body.barcode === 'string' ? body.barcode.trim() : '';
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (barcode.length < 4 || barcode.length > 64 || !name || name.length > 160) {
+      response.status(400).json({ error: 'Enter a barcode from 4 to 64 characters and a product name up to 160 characters.' });
+      return;
+    }
+    const rows = await sql`
+      INSERT INTO barcode_catalog (barcode, name)
+      VALUES (${barcode}, ${name})
+      ON CONFLICT (barcode) DO UPDATE SET name = EXCLUDED.name, updated_at = NOW()
+      RETURNING barcode, name
+    `;
+    response.json({ entry: { barcode: String(rows[0].barcode), name: String(rows[0].name) } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/admin/barcodes/import', authenticated, adminAccount, barcodeWorkbookUpload.single('file'), async (request, response, next) => {
+  try {
+    const file = request.file;
+    if (!file || !file.originalname.toLowerCase().endsWith('.xlsx')) {
+      response.status(400).json({ error: 'Choose an Excel .xlsx file with barcode in column A and product name in column B.' });
+      return;
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    try {
+      await workbook.xlsx.load(file.buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+    } catch {
+      response.status(400).json({ error: 'The selected file is not a readable .xlsx workbook.' });
+      return;
+    }
+    const sheet = workbook.worksheets[0];
+    if (!sheet) {
+      response.status(400).json({ error: 'The workbook does not contain a worksheet.' });
+      return;
+    }
+
+    const imported = new Map<string, string>();
+    const invalidRows: number[] = [];
+    let rowCount = 0;
+    sheet.eachRow((row, rowNumber) => {
+      const barcodeCell = row.getCell(1);
+      const barcodeValue = barcodeCell.value;
+      const paddedNumericBarcode = typeof barcodeValue === 'number'
+        && /^0+$/.test(barcodeCell.numFmt ?? '')
+        ? String(Math.trunc(barcodeValue)).padStart(barcodeCell.numFmt.length, '0')
+        : barcodeCell.text;
+      const barcode = String(paddedNumericBarcode ?? '').trim();
+      const name = String(row.getCell(2).text ?? '').trim();
+      if (!barcode && !name) return;
+      const normalizedBarcode = barcode.toLowerCase();
+      const normalizedName = name.toLowerCase();
+      const headerRow = rowNumber === 1
+        && ['barcode', 'barcode number', 'barcode no'].includes(normalizedBarcode)
+        && ['name', 'product name'].includes(normalizedName);
+      if (headerRow) return;
+      rowCount += 1;
+      if (barcode.length < 4 || barcode.length > 64 || !name || name.length > 160) {
+        if (invalidRows.length < 10) invalidRows.push(rowNumber);
+        return;
+      }
+      imported.set(barcode, name);
+    });
+
+    if (rowCount > 20000) {
+      response.status(400).json({ error: 'Import up to 20,000 barcode rows per workbook.' });
+      return;
+    }
+    if (invalidRows.length > 0) {
+      response.status(400).json({ error: `Check rows ${invalidRows.join(', ')}. Each row needs a barcode (4–64 characters) in column A and a name (up to 160 characters) in column B.` });
+      return;
+    }
+    if (imported.size === 0) {
+      response.status(400).json({ error: 'The worksheet has no barcode and product name rows to import.' });
+      return;
+    }
+
+    const records = [...imported].map(([barcode, name]) => ({ barcode, name }));
+    await sql`
+      INSERT INTO barcode_catalog (barcode, name)
+      SELECT barcode, name
+      FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb) AS item(barcode text, name text)
+      ON CONFLICT (barcode) DO UPDATE SET name = EXCLUDED.name, updated_at = NOW()
+    `;
+    response.json({ saved: records.length });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get('/health', (_request, response) => {
   response.json({ status: 'ok', service: 'dairyscan-api' });
 });
@@ -150,7 +260,7 @@ app.post('/auth/login', loginLimiter, async (request, response, next) => {
       response.status(400).json({ error: 'Enter your username and password.' });
       return;
     }
-    const rows = await sql`SELECT id, username, password_hash, role FROM users WHERE username = ${username}`;
+    const rows = await sql`SELECT id, username, password_hash, role, shopkeeper_name, shop_location FROM users WHERE username = ${username}`;
     const user = rows[0];
     if (!user || !(await bcrypt.compare(password, String(user.password_hash)))) {
       response.status(401).json({ error: 'Incorrect username or password.' });
@@ -158,7 +268,7 @@ app.post('/auth/login', loginLimiter, async (request, response, next) => {
     }
     if (!isUserRole(user.role)) throw new Error('User has an invalid role.');
     const token = jwt.sign({}, jwtSecret, { subject: String(user.id), algorithm: 'HS256', expiresIn: '12h' });
-    response.json({ token, user: { id: String(user.id), username: String(user.username), role: user.role, isAdmin: user.role === 'admin' } });
+    response.json({ token, user: { id: String(user.id), username: String(user.username), role: user.role, isAdmin: user.role === 'admin', shopkeeperName: String(user.shopkeeper_name ?? ''), shopLocation: String(user.shop_location ?? '') } });
   } catch (error) {
     next(error);
   }
@@ -777,6 +887,11 @@ app.get('/scans', authenticated, async (request, response, next) => {
 });
 
 app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+  if (error instanceof multer.MulterError) {
+    const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    response.status(status).json({ error: status === 413 ? 'Excel workbooks must be 4 MB or smaller.' : 'Upload one Excel workbook at a time.' });
+    return;
+  }
   if (error instanceof SyntaxError && 'body' in error) {
     console.error('API request failed: malformed JSON request body.');
     response.status(400).json({ error: 'Invalid JSON request body.' });

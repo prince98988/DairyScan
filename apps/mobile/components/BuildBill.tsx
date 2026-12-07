@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getInventory, getProduct, generateBill, type Product } from '@/lib/api';
 import { setCurrentBill } from '@/lib/current-bill';
+import { useAuth } from '@/lib/auth';
 
 const green = '#245B45';
 type SelectedProduct = Product & { stockQuantity: number };
@@ -23,7 +24,8 @@ function parseBillPrice(value: string) {
   return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
-export default function BuildBillScreen({ embedded = false }: { embedded?: boolean }) {
+export default function BuildBillScreen({ embedded = false, showCloseButton = true }: { embedded?: boolean; showCloseButton?: boolean }) {
+  const { user } = useAuth();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -155,8 +157,8 @@ export default function BuildBillScreen({ embedded = false }: { embedded?: boole
   const billContent = (
     <>
       <View style={styles.header}>
-        {embedded ? <View style={styles.headerButton} /> : <Pressable style={styles.headerButton} onPress={() => router.back()}><Ionicons name="close" size={22} color={green} /></Pressable>}
-        <View style={styles.headerCopy}><Text style={styles.headerTitle}>Build a bill</Text><Text style={styles.headerHint}>Stock is deducted when you generate it</Text></View>
+        {embedded || !showCloseButton ? <View style={styles.headerButton} /> : <Pressable style={styles.headerButton} onPress={() => router.back()}><Ionicons name="close" size={22} color={green} /></Pressable>}
+        <View style={styles.headerCopy}><Text style={styles.headerTitle}>Build a bill</Text>{user?.shopLocation ? <Text style={styles.headerHint}>{user.shopLocation}</Text> : <Text style={styles.headerHint}>Stock is deducted when you generate it</Text>}</View>
         <View style={styles.headerButton} />
       </View>
       <View style={[styles.cameraShell, embedded && styles.embeddedCameraShell]}>

@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createProduct } from '@/lib/api';
+import { loadLocalBarcodeCatalog } from '@/lib/barcode-catalog';
 
 const green = '#245B45';
 
@@ -22,12 +23,24 @@ export default function AddInventoryScreen() {
   const [scanned, setScanned] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [catalogNames, setCatalogNames] = useState<Record<string, string>>({});
   const scannedRef = useRef(false);
+  const catalogRef = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    void loadLocalBarcodeCatalog().then((catalog) => {
+      catalogRef.current = catalog;
+      setCatalogNames(catalog);
+      const cachedName = catalog[barcode.trim()];
+      if (cachedName) setName((current) => current || cachedName);
+    });
+  }, []);
 
   const onBarcodeScanned = ({ data }: BarcodeScanningResult) => {
     if (scannedRef.current) return;
     scannedRef.current = true;
     setBarcode(data);
+    setName(catalogRef.current[data.trim()] ?? '');
     setScanned(true);
     setScanning(false);
     setError('');
@@ -143,6 +156,7 @@ export default function AddInventoryScreen() {
           value={barcode}
           onChangeText={(value) => {
             setBarcode(value);
+            setName(catalogRef.current[value.trim()] ?? '');
             setError('');
             const empty = value.length === 0;
             scannedRef.current = !empty;
@@ -158,6 +172,7 @@ export default function AddInventoryScreen() {
         />
         <Text style={styles.label}>Product name</Text>
         <TextInput value={name} onChangeText={setName} placeholder="Product name" placeholderTextColor="#9AA19A" style={styles.input} maxLength={160} />
+        <Text style={styles.catalogHint}>{catalogNames[barcode.trim()] ? 'Name filled from the shared barcode list. You can edit it.' : 'Barcode not in the shared list? Enter the product name manually.'}</Text>
         <Text style={styles.label}>Brand</Text>
         <TextInput value={brand} onChangeText={setBrand} placeholder="Brand (optional)" placeholderTextColor="#9AA19A" style={styles.input} maxLength={120} />
         <Text style={styles.label}>Category</Text>
@@ -219,6 +234,7 @@ const styles = StyleSheet.create({
   permissionButton: { backgroundColor: '#A9C795', paddingVertical: 10, paddingHorizontal: 18, borderRadius: 12, marginTop: 3 },
   permissionText: { color: '#203528', fontWeight: '700', fontSize: 13 },
   label: { color: '#536255', fontSize: 12, fontWeight: '600', marginTop: 16, marginBottom: 7 },
+  catalogHint: { color: '#858D86', fontSize: 11, lineHeight: 16, marginTop: 5 },
   input: { height: 50, borderRadius: 14, borderWidth: 1, borderColor: '#E4E7DF', paddingHorizontal: 14, color: '#26372C', backgroundColor: '#FFF', fontSize: 14 },
   quantityInput: { width: 120 },
   descriptionInput: { height: 75, textAlignVertical: 'top', paddingTop: 12 },

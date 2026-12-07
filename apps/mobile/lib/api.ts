@@ -38,6 +38,7 @@ export type Product = {
   unitPrice: number | null;
 };
 export type NewProduct = Pick<Product, 'barcode' | 'name' | 'brand' | 'category' | 'description' | 'shelfLifeDays' | 'unitPrice'> & { quantity: number };
+export type BarcodeCatalogEntry = { barcode: string; name: string };
 
 export type InventoryItem = Product & { quantity: number; updatedAt: string };
 export type ScanRecord = { id: number; barcode: string; scannedAt: string; product: Product | null };
@@ -50,7 +51,7 @@ export type ManagedAccount = {
   shopLocation: string;
   createdAt: string;
 };
-export type AuthUser = { id: string; username: string; role: UserRole; isAdmin: boolean };
+export type AuthUser = { id: string; username: string; role: UserRole; isAdmin: boolean; shopkeeperName?: string; shopLocation?: string };
 export type BillItem = {
   barcode: string;
   name: string;
@@ -103,10 +104,11 @@ export async function storeAuthUser(user: AuthUser | null) {
 
 async function request<T>(path: string, init?: RequestInit, auth = true): Promise<T> {
   const token = auth ? await getAuthToken() : null;
+  const isMultipart = typeof FormData !== 'undefined' && init?.body instanceof FormData;
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
-      'Content-Type': 'application/json',
+      ...(!isMultipart ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
@@ -138,6 +140,27 @@ export function getProduct(barcode: string) {
 
 export function getInventory() {
   return request<{ products: InventoryItem[] }>('/inventory');
+}
+
+export function getBarcodeCatalog() {
+  return request<{ entries: BarcodeCatalogEntry[] }>('/catalog/barcodes');
+}
+
+export function saveBarcodeCatalogEntry(entry: BarcodeCatalogEntry) {
+  return request<{ entry: BarcodeCatalogEntry }>('/admin/barcodes', {
+    method: 'POST',
+    body: JSON.stringify(entry),
+  });
+}
+
+export function importBarcodeWorkbook(file: { uri: string; name: string; mimeType?: string | null }) {
+  const form = new FormData();
+  form.append('file', {
+    uri: file.uri,
+    name: file.name,
+    type: file.mimeType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  } as unknown as Blob);
+  return request<{ saved: number }>('/admin/barcodes/import', { method: 'POST', body: form });
 }
 
 export function generateBill(items: Array<{ barcode: string; quantity: number; unitPrice?: number }>) {

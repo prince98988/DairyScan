@@ -3,7 +3,6 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import BuildBillScreen from '@/components/BuildBill';
 import { getInventory, InventoryItem, setInventoryQuantity } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -89,7 +88,6 @@ export default function InventoryScreen() {
           ))}</View>
         )}
         <View style={styles.footer}><Ionicons name="lock-closed-outline" size={15} color="#8A9B82" /><Text style={styles.footerText}>Your inventory belongs to your account.</Text></View>
-        <BuildBillScreen embedded />
       </ScrollView>
     </SafeAreaView>
   );

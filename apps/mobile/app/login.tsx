@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -32,10 +32,13 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView>
-      <View style={styles.safe}>
+    <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.content}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.logo}><Ionicons name="leaf" size={27} color="#FFF" /></View>
           <Text style={styles.brand}>DairyScan</Text>
           <Text style={styles.eyebrow}>YOUR DAIRY INVENTORY</Text>
@@ -49,12 +52,11 @@ export default function LoginScreen() {
           <Pressable style={[styles.button, busy && styles.buttonBusy]} disabled={busy} onPress={() => void submit()}>{busy ? <ActivityIndicator color="#FFF" /> : <><Text style={styles.buttonText}>Sign in</Text><Ionicons name="arrow-forward" size={19} color="#FFF" /></>}</Pressable>
           <Pressable accessibilityRole="button" style={styles.signUpButton} onPress={() => router.push('/signup')}><Text style={styles.signUpText}>Sign up</Text><Ionicons name="person-add-outline" size={18} color={green} /></Pressable>
           <Text style={styles.footnote}>Need access? Ask your DairyScan administrator to create an account.</Text>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
-      </View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({ safe: { flex: 1, backgroundColor: '#F7F6F0' }, flex: { flex: 1 }, content: { flex: 1, justifyContent: 'center', paddingHorizontal: 28 }, logo: { width: 56, height: 56, borderRadius: 19, backgroundColor: green, alignItems: 'center', justifyContent: 'center', marginBottom: 13 }, brand: { color: '#304136', fontSize: 18, fontWeight: '800', letterSpacing: -0.5 }, eyebrow: { color: '#7D9476', fontWeight: '700', fontSize: 10, letterSpacing: 1.6, marginTop: 44 }, title: { color: '#26372C', fontWeight: '800', fontSize: 38, letterSpacing: -1.6, lineHeight: 43, marginTop: 9 }, subtitle: { color: '#7D877E', fontSize: 13, lineHeight: 20, marginTop: 12, marginBottom: 29 }, label: { color: '#657667', fontWeight: '700', fontSize: 10, letterSpacing: 1.1, marginBottom: 8 }, inputWrap: { height: 53, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#E4E7DF', borderRadius: 15, backgroundColor: '#FFF', paddingHorizontal: 14 }, input: { flex: 1, color: '#2D3C31', fontSize: 14 }, passwordLabel: { marginTop: 18 }, error: { color: '#A34E43', fontSize: 12, lineHeight: 18, marginTop: 13 }, button: { height: 53, backgroundColor: green, borderRadius: 16, marginTop: 24, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 9 }, buttonBusy: { opacity: 0.75 }, buttonText: { color: '#FFF', fontWeight: '700', fontSize: 14 }, signUpButton: { height: 53, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#DCE5DB', borderRadius: 16, marginTop: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 9 }, signUpText: { color: green, fontWeight: '700', fontSize: 14 }, footnote: { color: '#959D94', textAlign: 'center', fontSize: 11, lineHeight: 17, marginTop: 20 },
+const styles = StyleSheet.create({ safe: { flex: 1, backgroundColor: '#F7F6F0' }, flex: { flex: 1 }, content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 28, paddingVertical: 24 }, logo: { width: 56, height: 56, borderRadius: 19, backgroundColor: green, alignItems: 'center', justifyContent: 'center', marginBottom: 13 }, brand: { color: '#304136', fontSize: 18, fontWeight: '800', letterSpacing: -0.5 }, eyebrow: { color: '#7D9476', fontWeight: '700', fontSize: 10, letterSpacing: 1.6, marginTop: 44 }, title: { color: '#26372C', fontWeight: '800', fontSize: 38, letterSpacing: -1.6, lineHeight: 43, marginTop: 9 }, subtitle: { color: '#7D877E', fontSize: 13, lineHeight: 20, marginTop: 12, marginBottom: 29 }, label: { color: '#657667', fontWeight: '700', fontSize: 10, letterSpacing: 1.1, marginBottom: 8 }, inputWrap: { height: 53, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#E4E7DF', borderRadius: 15, backgroundColor: '#FFF', paddingHorizontal: 14 }, input: { flex: 1, color: '#2D3C31', fontSize: 14 }, passwordLabel: { marginTop: 18 }, error: { color: '#A34E43', fontSize: 12, lineHeight: 18, marginTop: 13 }, button: { height: 53, backgroundColor: green, borderRadius: 16, marginTop: 24, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 9 }, buttonBusy: { opacity: 0.75 }, buttonText: { color: '#FFF', fontWeight: '700', fontSize: 14 }, signUpButton: { height: 53, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#DCE5DB', borderRadius: 16, marginTop: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 9 }, signUpText: { color: green, fontWeight: '700', fontSize: 14 }, footnote: { color: '#959D94', textAlign: 'center', fontSize: 11, lineHeight: 17, marginTop: 20 },
 });
