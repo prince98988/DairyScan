@@ -224,9 +224,15 @@ app.delete('/admin/barcodes/:barcode', authenticated, adminAccount, async (reque
 app.post('/admin/barcodes/import', authenticated, adminAccount, barcodeWorkbookUpload.single('file'), async (request, response, next) => {
   try {
     const file = request.file;
-    const extension = file?.originalname.toLowerCase().match(/\.(xlsx|xls|xlsm|xlsb)$/)?.[1];
-    if (!file || !extension) {
-      response.status(400).json({ error: 'Choose an Excel workbook (.xlsx, .xls, .xlsm, or .xlsb) with barcode in column A and product name in column B.' });
+    if (!file) {
+      response.status(400).json({ error: 'The Excel file did not reach the server. Choose the workbook again and retry the upload.' });
+      return;
+    }
+    const isZipWorkbook = file.buffer.length >= 4 && file.buffer[0] === 0x50 && file.buffer[1] === 0x4b;
+    const isLegacyXls = file.buffer.length >= 8
+      && file.buffer.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+    if (!isZipWorkbook && !isLegacyXls) {
+      response.status(400).json({ error: 'This file is not a readable Excel workbook. Choose an .xlsx or .xls file.' });
       return;
     }
 

@@ -104,11 +104,11 @@ export async function storeAuthUser(user: AuthUser | null) {
 
 async function request<T>(path: string, init?: RequestInit, auth = true): Promise<T> {
   const token = auth ? await getAuthToken() : null;
-  const isMultipart = typeof FormData !== 'undefined' && init?.body instanceof FormData;
+  const hasJsonBody = typeof init?.body === 'string';
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
-      ...(!isMultipart ? { 'Content-Type': 'application/json' } : {}),
+      ...(hasJsonBody ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
