@@ -153,6 +153,19 @@ export function saveBarcodeCatalogEntry(entry: BarcodeCatalogEntry) {
   });
 }
 
+export function updateBarcodeCatalogEntry(currentBarcode: string, entry: BarcodeCatalogEntry) {
+  return request<{ entry: BarcodeCatalogEntry }>(`/admin/barcodes/${encodeURIComponent(currentBarcode)}`, {
+    method: 'PUT',
+    body: JSON.stringify(entry),
+  });
+}
+
+export function deleteBarcodeCatalogEntry(barcode: string) {
+  return request<{ barcode: string; deleted: boolean }>(`/admin/barcodes/${encodeURIComponent(barcode)}`, {
+    method: 'DELETE',
+  });
+}
+
 export function importBarcodeWorkbook(file: { uri: string; name: string; mimeType?: string | null }) {
   const form = new FormData();
   form.append('file', {

@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" fill="none">
+  <defs>
+    <linearGradient id="canvas" x1="106" y1="50" x2="1100" y2="790" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F9F8F2"/>
+      <stop offset="1" stop-color="#E9EFE4"/>
+    </linearGradient>
+    <linearGradient id="phone" x1="755" y1="116" x2="1040" y2="698" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#315D48"/>
+      <stop offset="1" stop-color="#173C2B"/>
+    </linearGradient>
+    <linearGradient id="milk" x1="171" y1="411" x2="279" y2="675" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF"/>
+      <stop offset="1" stop-color="#E7EEE3"/>
+    </linearGradient>
+    <filter id="shadow" x="690" y="76" width="416" height="696" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dy="18"/>
+      <feGaussianBlur stdDeviation="18"/>
+      <feComposite in2="hardAlpha" operator="out"/>
+      <feColorMatrix values="0 0 0 0 0.11 0 0 0 0 0.2 0 0 0 0 0.14 0 0 0 0.18 0"/>
+      <feBlend in2="BackgroundImageFix" result="effect1_dropShadow"/>
+      <feBlend in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+    </filter>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="2" fill="#7B9478" fill-opacity=".22"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="800" rx="38" fill="url(#canvas)"/>
+  <circle cx="1000" cy="125" r="190" fill="#DDE8D7" fill-opacity=".58"/>
+  <circle cx="1000" cy="125" r="145" stroke="#C6D6C1" stroke-opacity=".55" stroke-width="2"/>
+  <circle cx="1000" cy="125" r="105" stroke="#C6D6C1" stroke-opacity=".45" stroke-width="2"/>
+  <path d="M0 624c112-45 189-55 291-28 101 27 153 70 254 68 101-2 167-64 256-52 97 12 149 94 244 93 64-1 102-30 155-54v149H0V624Z" fill="#DCE8D6" fill-opacity=".72"/>
+  <path d="M0 694c148-43 252-19 354 20 108 41 188 40 292-2 98-40 173-45 278-6 107 39 181 54 276 18v76H0v-106Z" fill="#C9D9C2" fill-opacity=".58"/>
+
+  <rect x="70" y="72" width="48" height="48" rx="16" fill="#245B45"/>
+  <path d="M94 107c-3-12 3-22 17-27-1 13-7 22-17 27Zm0 0c-2-8-8-13-18-14 3 9 9 14 18 14Z" stroke="#FFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="133" y="103" fill="#26372C" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="800" letter-spacing="1.6">DAIRYSCAN</text>
+
+  <text x="76" y="246" fill="#245B45" font-family="Arial, Helvetica, sans-serif" font-size="57" font-weight="800" letter-spacing="-2">Stock made</text>
+  <text x="76" y="312" fill="#245B45" font-family="Arial, Helvetica, sans-serif" font-size="57" font-weight="800" letter-spacing="-2">simple.</text>
+  <text x="80" y="363" fill="#657667" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="500">Scan dairy products, manage inventory,</text>
+  <text x="80" y="393" fill="#657667" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="500">and create a bill in a few taps.</text>
+
+  <g transform="translate(78 452)">
+    <rect width="154" height="44" rx="22" fill="#E1EADF"/>
+    <circle cx="23" cy="22" r="13" fill="#245B45"/>
+    <path d="M18 22h10M23 17v10" stroke="#FFF" stroke-width="2" stroke-linecap="round"/>
+    <text x="46" y="27" fill="#345341" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700">SCAN PRODUCTS</text>
+  </g>
+  <g transform="translate(246 452)">
+    <rect width="139" height="44" rx="22" fill="#F0EBDD"/>
+    <circle cx="23" cy="22" r="13" fill="#AC8951"/>
+    <path d="M18 18h10v8H18zM20 15v3m6-3v3" stroke="#FFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="46" y="27" fill="#75623F" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700">MAKE BILLS</text>
+  </g>
+
+  <!-- Milk bottle and fresh-product accent -->
+  <g transform="translate(134 544)">
+    <ellipse cx="100" cy="138" rx="87" ry="17" fill="#6E866C" fill-opacity=".16"/>
+    <path d="M80 16h40v27l19 19c8 8 13 20 13 32v77c0 15-12 27-27 27H75c-15 0-27-12-27-27V94c0-12 5-24 13-32l19-19V16Z" fill="url(#milk)" stroke="#C8D5C5" stroke-width="3"/>
+    <path d="M79 16h42v19H79z" fill="#A9C795"/>
+    <path d="M66 99c21-10 47-10 68 0v44c-21 10-47 10-68 0V99Z" fill="#D9E8D1"/>
+    <path d="M79 120c3-13 12-20 25-20-1 13-10 20-25 20Zm0 0c-1-8-6-13-16-14 2 8 7 13 16 14Z" stroke="#245B45" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M83 160h35" stroke="#CAD6C7" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="169" cy="39" r="27" fill="#F2E8D2"/>
+    <path d="M162 39h14m-7-7v14" stroke="#AC8951" stroke-width="3" stroke-linecap="round"/>
+  </g>
+
+  <!-- Phone mockup with a compact DairyScan screen -->
+  <g filter="url(#shadow)">
+    <rect x="736" y="112" width="324" height="588" rx="42" fill="url(#phone)"/>
+    <rect x="749" y="126" width="298" height="560" rx="31" fill="#F8F8F2"/>
+    <rect x="849" y="137" width="98" height="16" rx="8" fill="#173C2B"/>
+    <text x="773" y="190" fill="#26372C" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="800">Good morning</text>
+    <text x="773" y="213" fill="#829083" font-family="Arial, Helvetica, sans-serif" font-size="11">Your shop at a glance</text>
+    <circle cx="1016" cy="190" r="20" fill="#E7EEE3"/>
+    <path d="M1016 180c-5 0-8 4-8 9v5l-3 4h22l-3-4v-5c0-5-3-9-8-9Zm-3 23c1 2 2 3 3 3s2-1 3-3" stroke="#245B45" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <rect x="771" y="235" width="254" height="108" rx="19" fill="#245B45"/>
+    <text x="791" y="267" fill="#DDE9D7" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600">ITEMS IN STOCK</text>
+    <text x="791" y="315" fill="#FFF" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="800">124</text>
+    <circle cx="973" cy="288" r="30" fill="#FFFFFF" fill-opacity=".12"/>
+    <path d="M961 278h24v20h-24zM967 274v4m12-4v4m-18 5h24" stroke="#FFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <text x="773" y="379" fill="#2E4034" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="800">Recent products</text>
+    <rect x="771" y="396" width="254" height="69" rx="15" fill="#FFF" stroke="#E7EAE2"/>
+    <rect x="782" y="407" width="46" height="46" rx="13" fill="#E7EEE3"/>
+    <path d="M798 416h14v23h-14zM800 411h10v5h-10z" stroke="#245B45" stroke-width="1.7" stroke-linejoin="round"/>
+    <text x="840" y="424" fill="#34463A" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">Fresh milk</text>
+    <text x="840" y="443" fill="#8A958A" font-family="Arial, Helvetica, sans-serif" font-size="10">500 ml  ·  24 in stock</text>
+    <text x="994" y="433" fill="#245B45" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="800">₹32</text>
+
+    <text x="773" y="496" fill="#2E4034" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="800">Quick actions</text>
+    <rect x="771" y="512" width="119" height="63" rx="15" fill="#E7EEE3"/>
+    <circle cx="795" cy="543" r="14" fill="#245B45"/>
+    <path d="M790 543h10m-5-5v10" stroke="#FFF" stroke-width="1.8" stroke-linecap="round"/>
+    <text x="816" y="548" fill="#345341" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700">Add stock</text>
+    <rect x="900" y="512" width="125" height="63" rx="15" fill="#F0EBDD"/>
+    <circle cx="924" cy="543" r="14" fill="#AC8951"/>
+    <path d="M919 537h10v12h-10zM921 534h6v3h-6z" stroke="#FFF" stroke-width="1.6" stroke-linejoin="round"/>
+    <text x="945" y="548" fill="#75623F" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700">New bill</text>
+
+    <rect x="771" y="594" width="254" height="66" rx="16" fill="#FFF" stroke="#E7EAE2"/>
+    <rect x="790" y="612" width="2" height="30" fill="#26372C"/>
+    <rect x="796" y="612" width="4" height="30" fill="#26372C"/>
+    <rect x="804" y="612" width="2" height="30" fill="#26372C"/>
+    <rect x="810" y="612" width="5" height="30" fill="#26372C"/>
+    <rect x="819" y="612" width="2" height="30" fill="#26372C"/>
+    <rect x="825" y="612" width="3" height="30" fill="#26372C"/>
+    <rect x="832" y="612" width="2" height="30" fill="#26372C"/>
+    <rect x="838" y="612" width="5" height="30" fill="#26372C"/>
+    <rect x="847" y="612" width="2" height="30" fill="#26372C"/>
+    <rect x="853" y="612" width="4" height="30" fill="#26372C"/>
+    <text x="875" y="622" fill="#34463A" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700">Scan to identify</text>
+    <text x="875" y="641" fill="#8A958A" font-family="Arial, Helvetica, sans-serif" font-size="9">Barcode names, ready when you are</text>
+  </g>
+
+  <circle cx="662" cy="201" r="51" fill="url(#dots)"/>
+  <circle cx="1086" cy="575" r="38" fill="#D9E5D3"/>
+  <path d="M1070 575c4-13 13-19 27-19-2 14-11 22-27 24m0-5c-2-8-7-13-16-14 2 10 7 15 16 16" stroke="#6E8A69" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

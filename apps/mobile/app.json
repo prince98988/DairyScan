@@ -3,6 +3,7 @@
     "name": "DairyScan",
     "slug": "dairyscan",
     "scheme": "dairyscan",
+    "icon": "./assets/icon.png",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",

@@ -2,12 +2,12 @@ import 'dotenv/config';
 import { timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import cors from 'cors';
-import ExcelJS from 'exceljs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import { neon } from '@neondatabase/serverless';
+import * as XLSX from 'xlsx';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -174,22 +174,70 @@ app.post('/admin/barcodes', authenticated, adminAccount, async (request, respons
   }
 });
 
+app.put('/admin/barcodes/:barcode', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const routeBarcode = request.params.barcode;
+    const currentBarcode = (Array.isArray(routeBarcode) ? routeBarcode[0] : routeBarcode ?? '').trim();
+    const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+    const barcode = typeof body.barcode === 'string' ? body.barcode.trim() : '';
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (currentBarcode.length < 4 || currentBarcode.length > 64 || barcode.length < 4 || barcode.length > 64 || !name || name.length > 160) {
+      response.status(400).json({ error: 'Enter a barcode from 4 to 64 characters and a product name up to 160 characters.' });
+      return;
+    }
+    const rows = await sql`
+      UPDATE barcode_catalog AS catalog_entry
+      SET barcode = ${barcode}, name = ${name}, updated_at = NOW()
+      WHERE catalog_entry.barcode = ${currentBarcode}
+        AND NOT EXISTS (
+          SELECT 1 FROM barcode_catalog AS duplicate
+          WHERE duplicate.barcode = ${barcode} AND duplicate.barcode <> ${currentBarcode}
+        )
+      RETURNING barcode, name
+    `;
+    if (!rows[0]) {
+      const existing = await sql`SELECT barcode FROM barcode_catalog WHERE barcode = ${currentBarcode}`;
+      response.status(existing[0] ? 409 : 404).json({ error: existing[0] ? 'That barcode is already in the shared list.' : 'Barcode not found.' });
+      return;
+    }
+    response.json({ entry: { barcode: String(rows[0].barcode), name: String(rows[0].name) } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/admin/barcodes/:barcode', authenticated, adminAccount, async (request, response, next) => {
+  try {
+    const routeBarcode = request.params.barcode;
+    const barcode = (Array.isArray(routeBarcode) ? routeBarcode[0] : routeBarcode ?? '').trim();
+    const rows = await sql`DELETE FROM barcode_catalog WHERE barcode = ${barcode} RETURNING barcode`;
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Barcode not found.' });
+      return;
+    }
+    response.json({ barcode: String(rows[0].barcode), deleted: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post('/admin/barcodes/import', authenticated, adminAccount, barcodeWorkbookUpload.single('file'), async (request, response, next) => {
   try {
     const file = request.file;
-    if (!file || !file.originalname.toLowerCase().endsWith('.xlsx')) {
-      response.status(400).json({ error: 'Choose an Excel .xlsx file with barcode in column A and product name in column B.' });
+    const extension = file?.originalname.toLowerCase().match(/\.(xlsx|xls|xlsm|xlsb)$/)?.[1];
+    if (!file || !extension) {
+      response.status(400).json({ error: 'Choose an Excel workbook (.xlsx, .xls, .xlsm, or .xlsb) with barcode in column A and product name in column B.' });
       return;
     }
 
-    const workbook = new ExcelJS.Workbook();
+    let workbook: XLSX.WorkBook;
     try {
-      await workbook.xlsx.load(file.buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+      workbook = XLSX.read(file.buffer, { type: 'buffer', raw: false, cellText: true });
     } catch {
-      response.status(400).json({ error: 'The selected file is not a readable .xlsx workbook.' });
+      response.status(400).json({ error: 'The selected file is not a readable Excel workbook.' });
       return;
     }
-    const sheet = workbook.worksheets[0];
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
     if (!sheet) {
       response.status(400).json({ error: 'The workbook does not contain a worksheet.' });
       return;
@@ -198,25 +246,20 @@ app.post('/admin/barcodes/import', authenticated, adminAccount, barcodeWorkbookU
     const imported = new Map<string, string>();
     const invalidRows: number[] = [];
     let rowCount = 0;
-    sheet.eachRow((row, rowNumber) => {
-      const barcodeCell = row.getCell(1);
-      const barcodeValue = barcodeCell.value;
-      const paddedNumericBarcode = typeof barcodeValue === 'number'
-        && /^0+$/.test(barcodeCell.numFmt ?? '')
-        ? String(Math.trunc(barcodeValue)).padStart(barcodeCell.numFmt.length, '0')
-        : barcodeCell.text;
-      const barcode = String(paddedNumericBarcode ?? '').trim();
-      const name = String(row.getCell(2).text ?? '').trim();
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '', raw: false });
+    rows.forEach((row, index) => {
+      const barcode = String(row[0] ?? '').trim();
+      const name = String(row[1] ?? '').trim();
       if (!barcode && !name) return;
-      const normalizedBarcode = barcode.toLowerCase();
-      const normalizedName = name.toLowerCase();
-      const headerRow = rowNumber === 1
-        && ['barcode', 'barcode number', 'barcode no'].includes(normalizedBarcode)
-        && ['name', 'product name'].includes(normalizedName);
+      const normalizedBarcode = barcode.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const normalizedName = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const headerRow = index === 0
+        && ['barcode', 'barcodenumber', 'barcodeno'].includes(normalizedBarcode)
+        && ['name', 'productname'].includes(normalizedName);
       if (headerRow) return;
       rowCount += 1;
       if (barcode.length < 4 || barcode.length > 64 || !name || name.length > 160) {
-        if (invalidRows.length < 10) invalidRows.push(rowNumber);
+        if (invalidRows.length < 10) invalidRows.push(index + 1);
         return;
       }
       imported.set(barcode, name);

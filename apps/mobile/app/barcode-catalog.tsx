@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getBarcodeCatalog, importBarcodeWorkbook, saveBarcodeCatalogEntry, type BarcodeCatalogEntry } from '@/lib/api';
+import { deleteBarcodeCatalogEntry, getBarcodeCatalog, importBarcodeWorkbook, saveBarcodeCatalogEntry, updateBarcodeCatalogEntry, type BarcodeCatalogEntry } from '@/lib/api';
 import { refreshLocalBarcodeCatalog } from '@/lib/barcode-catalog';
 import { useAuth } from '@/lib/auth';
 
@@ -15,6 +15,9 @@ export default function BarcodeCatalogScreen() {
   const [barcode, setBarcode] = useState('');
   const [name, setName] = useState('');
   const [query, setQuery] = useState('');
+  const [editingBarcode, setEditingBarcode] = useState<string | null>(null);
+  const [editingBarcodeValue, setEditingBarcodeValue] = useState('');
+  const [editingName, setEditingName] = useState('');
   const [entries, setEntries] = useState<BarcodeCatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -68,14 +71,14 @@ export default function BarcodeCatalogScreen() {
     setStatus('');
     try {
       const picked = await DocumentPicker.getDocumentAsync({
-        type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+        type: '*/*',
         copyToCacheDirectory: true,
         multiple: false,
       });
       if (picked.canceled) return;
       const file = picked.assets[0];
-      if (!file.name.toLowerCase().endsWith('.xlsx')) {
-        throw new Error('Choose an .xlsx Excel workbook.');
+      if (!/\.(xlsx|xls|xlsm|xlsb)$/i.test(file.name)) {
+        throw new Error('Choose an Excel workbook (.xlsx, .xls, .xlsm, or .xlsb).');
       }
       setBusy(true);
       const result = await importBarcodeWorkbook({ uri: file.uri, name: file.name, mimeType: file.mimeType });
@@ -86,6 +89,65 @@ export default function BarcodeCatalogScreen() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const startEdit = (entry: BarcodeCatalogEntry) => {
+    setEditingBarcode(entry.barcode);
+    setEditingBarcodeValue(entry.barcode);
+    setEditingName(entry.name);
+    setError('');
+    setStatus('');
+  };
+
+  const cancelEdit = () => {
+    setEditingBarcode(null);
+    setEditingBarcodeValue('');
+    setEditingName('');
+  };
+
+  const saveEdit = async () => {
+    const currentBarcode = editingBarcode;
+    const cleanBarcode = editingBarcodeValue.trim();
+    const cleanName = editingName.trim();
+    if (!currentBarcode) return;
+    if (cleanBarcode.length < 4 || cleanBarcode.length > 64 || !cleanName || cleanName.length > 160) {
+      setError('Enter a barcode from 4 to 64 characters and a product name up to 160 characters.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await updateBarcodeCatalogEntry(currentBarcode, { barcode: cleanBarcode, name: cleanName });
+      cancelEdit();
+      setStatus('Barcode updated.');
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update the barcode.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeEntry = (entry: BarcodeCatalogEntry) => {
+    Alert.alert('Delete barcode?', `Remove ${entry.name} (${entry.barcode}) from the shared list?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => { void (async () => {
+        setBusy(true);
+        setError('');
+        setStatus('');
+        try {
+          await deleteBarcodeCatalogEntry(entry.barcode);
+          if (editingBarcode === entry.barcode) cancelEdit();
+          setStatus('Barcode removed from the shared list.');
+          await refresh();
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : 'Could not delete the barcode.');
+        } finally {
+          setBusy(false);
+        }
+      })(); } },
+    ]);
   };
 
   if (!isAdmin) {
@@ -113,7 +175,7 @@ export default function BarcodeCatalogScreen() {
 
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Import Excel list</Text>
-          <Text style={styles.hint}>Choose an .xlsx workbook up to 4 MB. The first worksheet is read; column A is barcode and column B is product name. A header row is optional. Imports can contain up to 20,000 rows.</Text>
+          <Text style={styles.hint}>Choose an Excel workbook (.xlsx, .xls, .xlsm, or .xlsb) up to 4 MB. The first worksheet is read; column A is barcode and column B is product name. The “Barcode” and “Product Name” header row in your sheet is supported. Imports can contain up to 20,000 rows.</Text>
           <Pressable disabled={busy} onPress={() => void pickWorkbook()} style={[styles.uploadButton, busy && styles.disabled]}>
             <Ionicons name="document-attach-outline" size={19} color={green} />
             <Text style={styles.uploadText}>Choose Excel workbook</Text>
@@ -130,7 +192,24 @@ export default function BarcodeCatalogScreen() {
         <View style={styles.searchBox}><Ionicons name="search-outline" size={18} color="#899189" /><TextInput value={query} onChangeText={setQuery} placeholder="Search by name or barcode" placeholderTextColor="#9AA19A" style={styles.searchInput} /></View>
         {loading ? <ActivityIndicator style={styles.loader} color={green} /> : filteredEntries.length === 0 ? <Text style={styles.empty}>{entries.length ? 'No matching barcode names.' : 'The shared barcode list is empty.'}</Text> : (
           <View style={styles.entryList}>
-            {filteredEntries.map((entry) => <View key={entry.barcode} style={styles.entryRow}><View style={styles.entryCopy}><Text style={styles.entryName}>{entry.name}</Text><Text style={styles.entryBarcode}>{entry.barcode}</Text></View><Ionicons name="barcode-outline" size={20} color="#8E9B77" /></View>)}
+            {filteredEntries.map((entry) => <View key={entry.barcode} style={styles.entryRow}>
+              {editingBarcode === entry.barcode ? (
+                <View style={styles.editForm}>
+                  <TextInput value={editingBarcodeValue} onChangeText={setEditingBarcodeValue} accessibilityLabel="Edit barcode" placeholder="Barcode" placeholderTextColor="#9AA19A" style={styles.editInput} maxLength={64} />
+                  <TextInput value={editingName} onChangeText={setEditingName} accessibilityLabel="Edit product name" placeholder="Product name" placeholderTextColor="#9AA19A" style={styles.editInput} maxLength={160} />
+                  <View style={styles.editActions}>
+                    <Pressable disabled={busy} onPress={cancelEdit} style={styles.cancelEditButton}><Text style={styles.cancelEditText}>Cancel</Text></Pressable>
+                    <Pressable disabled={busy} onPress={() => void saveEdit()} style={styles.saveEditButton}><Text style={styles.saveEditText}>Save</Text></Pressable>
+                  </View>
+                </View>
+              ) : (
+                <>
+                  <View style={styles.entryCopy}><Text style={styles.entryName}>{entry.name}</Text><Text style={styles.entryBarcode}>{entry.barcode}</Text></View>
+                  <Pressable accessibilityLabel={`Edit ${entry.name}`} disabled={busy} onPress={() => startEdit(entry)} style={styles.rowAction}><Ionicons name="create-outline" size={19} color={green} /></Pressable>
+                  <Pressable accessibilityLabel={`Delete ${entry.name}`} disabled={busy} onPress={() => removeEntry(entry)} style={styles.rowAction}><Ionicons name="trash-outline" size={18} color="#A45745" /></Pressable>
+                </>
+              )}
+            </View>)}
             {entries.filter((entry) => `${entry.name} ${entry.barcode}`.toLowerCase().includes(query.trim().toLowerCase())).length > 100 ? <Text style={styles.hint}>Showing the first 100 matches. Refine the search to see more.</Text> : null}
           </View>
         )}
@@ -169,6 +248,14 @@ const styles = StyleSheet.create({
   entryList: { backgroundColor: '#FFF', borderRadius: 15, paddingHorizontal: 13, borderWidth: 1, borderColor: '#E8E9E1' },
   entryRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: '#ECEEE8' },
   entryCopy: { flex: 1 },
+  rowAction: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#F4F6F0' },
+  editForm: { flex: 1, gap: 8 },
+  editInput: { height: 40, borderRadius: 11, borderWidth: 1, borderColor: '#E4E7DF', paddingHorizontal: 10, color: '#26372C', backgroundColor: '#FFF', fontSize: 13 },
+  editActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  cancelEditButton: { paddingHorizontal: 12, paddingVertical: 8 },
+  cancelEditText: { color: '#718075', fontSize: 12, fontWeight: '600' },
+  saveEditButton: { borderRadius: 10, backgroundColor: green, paddingHorizontal: 15, paddingVertical: 8 },
+  saveEditText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
   entryName: { color: '#29382E', fontSize: 13, fontWeight: '600' },
   entryBarcode: { color: '#899189', fontSize: 10, marginTop: 4, letterSpacing: 0.5 },
   accessDenied: { flex: 1, alignItems: 'center', justifyContent: 'center' },
