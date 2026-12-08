@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 
 const webStorageKey = (key: string) => `dairyscan:${key}`;
 
@@ -166,13 +167,30 @@ export function deleteBarcodeCatalogEntry(barcode: string) {
   });
 }
 
-export function importBarcodeWorkbook(file: { uri: string; name: string; mimeType?: string | null }) {
+export async function importBarcodeWorkbook(file: { uri: string; name: string; mimeType?: string | null }) {
+  const mimeType = file.mimeType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  // React Native's fetch FormData support can send a picked URI as a plain form
+  // value on some Android document providers. Expo's native uploader streams
+  // the URI as an actual multipart file part, which Multer can reliably read.
+  if (Platform.OS !== 'web') {
+    const token = await getAuthToken();
+    const response = await FileSystem.uploadAsync(`${API_URL}/admin/barcodes/import`, file.uri, {
+      httpMethod: 'POST',
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: 'file',
+      mimeType,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const body = JSON.parse(response.body || '{}') as { error?: string; saved?: number };
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(body.error ?? `Request failed (${response.status})`);
+    }
+    return body as { saved: number };
+  }
+
   const form = new FormData();
-  form.append('file', {
-    uri: file.uri,
-    name: file.name,
-    type: file.mimeType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  } as unknown as Blob);
+  form.append('file', { uri: file.uri, name: file.name, type: mimeType } as unknown as Blob);
   return request<{ saved: number }>('/admin/barcodes/import', { method: 'POST', body: form });
 }
 
